@@ -57,7 +57,7 @@ th{color:#96733c}
 
 <div class="step"><h2><span>4</span><span id="addrTitle">上車地址</span></h2>
 <input type="text" id="addr" placeholder="請輸入地址">
-<div class="hint" id="addrHint"></div>
+<div class="hint" id="addrHint"></div><div class="hint">地圖/GPS 為預估位置，地址若有錯誤請手動修改；送出時會一併附上圖釘 GPS 位置給 Felix。</div>
 <button class="mapbtn" id="addrMapBtn">用地圖選地點</button>
 <div class="map hidden" id="addrMap"></div></div>
 
@@ -83,7 +83,7 @@ th{color:#96733c}
 
 <script>
 const LIFF_ID = "2013437791-xZNCtVXy";
-let type="", dir="";
+let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
 const DIR={ "機場接送":["送機","接機"], "高鐵接送":["送站","接站"], "長程接送":null };
 
@@ -140,7 +140,9 @@ $("send").onclick=async()=>{
   if(dir)lines.push("方向："+dir);
   lines.push("日期時間："+$("date").value+" "+sel.value);
   lines.push($("addrTitle").textContent+"："+$("addr").value.trim());
-  if(type==="長程接送")lines.push("目的地地址："+$("dest").value.trim());
+  if(pinAddr)lines.push("圖釘位置：https://www.google.com/maps?q="+pinAddr.lat.toFixed(6)+","+pinAddr.lng.toFixed(6));
+  if(type==="長程接送"){lines.push("目的地地址："+$("dest").value.trim());
+  if(pinDest)lines.push("目的地圖釘：https://www.google.com/maps?q="+pinDest.lat.toFixed(6)+","+pinDest.lng.toFixed(6));}
   lines.push("人數與行李：已確認符合規範");
   const text=lines.join("\n");
   try{
@@ -168,6 +170,7 @@ function setupMap(btnId,mapId,inputId){
       locBtn.addTo(map);
       map.on("click",async e=>{
         if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng).addTo(map);
+        if(inputId==="addr")pinAddr=e.latlng; else pinDest=e.latlng;
         $(inputId).value="查詢地址中…";
         try{
           const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=18&accept-language=zh-TW`);

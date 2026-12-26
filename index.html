@@ -162,6 +162,10 @@ function setupMap(btnId,mapId,inputId){
     if(!map){
       map=L.map(mapId).setView([24.19,120.66],13);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+      const locBtn=L.control({position:"topright"});
+      locBtn.onAdd=()=>{const b=L.DomUtil.create("button");b.textContent="◎ 我的位置";b.style.cssText="padding:10px 14px;border:2px solid #96733c;border-radius:10px;background:#fff;font-size:15px;font-weight:700";
+        b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();locate(map,null,inputId);};return b;};
+      locBtn.addTo(map);
       map.on("click",async e=>{
         if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng).addTo(map);
         $(inputId).value="查詢地址中…";
@@ -176,6 +180,14 @@ function setupMap(btnId,mapId,inputId){
     }
     setTimeout(()=>map.invalidateSize(),50);
   };
+}
+function locate(map,markerRef,inputId){
+  if(!navigator.geolocation)return;
+  navigator.geolocation.getCurrentPosition(async p=>{
+    const lat=p.coords.latitude,lng=p.coords.longitude;
+    map.setView([lat,lng],17);
+    map.fire("click",{latlng:L.latLng(lat,lng)});
+  },()=>{ $(inputId).placeholder="定位失敗，請用地圖點選或手動輸入"; },{enableHighAccuracy:true,timeout:8000});
 }
 setupMap("addrMapBtn","addrMap","addr");
 setupMap("destMapBtn","destMap","dest");

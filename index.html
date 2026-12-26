@@ -168,7 +168,7 @@ $("send").onclick=async()=>{
           pin:pinAddr?pinAddr.lat+","+pinAddr.lng:"",pinDest:pinDest?pinDest.lat+","+pinDest.lng:"",phone:$("phone").value.trim()})}).catch(()=>{});
     }
     if(window.liff && liff.isInClient()){
-      await liff.sendMessages([{type:"text",text}]);
+      await liff.sendMessages([{type:"text",text},{type:"text",text:"預約"+type}]);
       liff.closeWindow();
     }else{
       $("msg").style.color="#2e7d32"; $("msg").textContent="（測試模式）"+text;

@@ -84,7 +84,7 @@ th{color:#96733c}
 </div>
 
 <div class="step"><h2><span id="phNum">6</span>聯絡電話</h2>
-<input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel">
+<input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel" list="phoneList"><datalist id="phoneList"></datalist>
 <div class="hint">方便 Felix 與您確認預約</div></div>
 
 </div><div id="msg"></div>
@@ -277,8 +277,9 @@ $("tabMine").onclick=async()=>{
 if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(async p=>{
   window.__profileName=p.displayName; window.__userId=p.userId;
   try{const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
-    const j=await r.json();const last=(j.bookings||[]).find(b=>b.phone);
-    if(last && !$("phone").value){$("phone").value=last.phone;validate();}
+    const j=await r.json();const phones=[...new Set((j.bookings||[]).map(b=>b.phone).filter(Boolean))].slice(0,2);
+    $("phoneList").innerHTML=phones.map(p=>'<option value="'+p+'">').join("");
+    if(phones.length && !$("phone").value){$("phone").value=phones[0];validate();}
   }catch(_){}
 }).catch(()=>{});
 </script>

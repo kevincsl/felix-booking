@@ -174,11 +174,20 @@ function setupMap(btnId,mapId,inputId){
         if(inputId==="addr")pinAddr=e.latlng; else pinDest=e.latlng;
         $(inputId).value="查詢地址中…";
         try{
-          const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=18&accept-language=zh-TW`);
-          const j=await r.json(); const a=j.address||{};
-          const parts=[a.city||a.town||a.county,a.suburb||a.city_district||a.district,a.road,(a.house_number?(a.house_number.endsWith("號")?a.house_number:a.house_number+"號"):"")].filter(Boolean);
-          $(inputId).value=parts.length?parts.join(""):(j.display_name||"");
-        }catch(_){ $(inputId).value=""; }
+          const r=await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e.latlng.lat}&longitude=${e.latlng.lng}&localityLanguage=zh`);
+          const j=await r.json();
+          const parts=[j.city,j.locality,j.localityInfo&&j.localityInfo.administrative&&j.localityInfo.administrative.slice(-1)[0].name].filter(Boolean);
+          $(inputId).value=[...new Set(parts)].join("")||"";
+          if(!$(inputId).value)throw 0;
+        }catch(_){
+          try{
+            const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=18&accept-language=zh-TW`);
+            const j=await r.json(); const a=j.address||{};
+            const hn=a.house_number?(a.house_number.endsWith("號")?a.house_number:a.house_number+"號"):"";
+            const parts=[a.city||a.town||a.county,a.suburb||a.city_district||a.district,a.road,hn].filter(Boolean);
+            $(inputId).value=parts.length?parts.join(""):(j.display_name||"");
+          }catch(__){ $(inputId).value=""; $(inputId).placeholder="地址查詢失敗，請手動輸入（圖釘位置仍會附上）"; }
+        }
         validate();
       });
     }

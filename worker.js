@@ -26,32 +26,25 @@ async function verify(req) {
   return j.sub ? { userId: j.sub, name: j.name || "" } : null;
 }
 
-async function pushCallCard(env, userId, custPhone) {
+async function pushConfirm(env, rec) {
   if (!env.LINE_TOKEN) return;
   const st = JSON.parse((await env.BOOKINGS.get("driver-settings")) || "{}");
-  const fleet = st.fleet || "國通", phone1 = st.phone1 || "0800-058-383", phone2 = st.phone2 || "04-2375-8383";
-  const driverNo = st.driverNo || "5448", plate = st.plate || "TEH-5858";
-  const custIsMobile = /^09/.test(String(custPhone || "").replace(/\D/g, ""));
-  const callNum = custIsMobile ? (phone2 || phone1) : phone1;
-  const flex = { type: "flex", altText: "Felix 已確認接單，請進線" + fleet + "指定駕駛編號 " + driverNo,
+  const plate = st.plate || "TEH-5858";
+  const flex = { type: "flex", altText: "Felix 已確認接單 " + rec.datetime + " " + rec.type,
     contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
-      { type: "text", text: "✅ Felix 已確認接單 🚕✨\n剩最後一步，完成正式派單 👇", weight: "bold", size: "lg", wrap: true },
-      { type: "text", text: "👇 請按下方綠色按鈕，撥打" + fleet + "派遣平台，告訴客服指定駕駛編號，完成正式派單", wrap: true },
-      { type: "text", text: "叫車電話：" + phone1 + (phone2 ? "\n叫車電話：" + phone2 : ""), wrap: true },
-      { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
-        { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
-        { type: "text", text: driverNo, align: "center", color: "#E53935", weight: "bold", size: "4xl" },
-        { type: "text", text: "車牌 " + plate, align: "center", color: "#B03A2E", weight: "bold", size: "xl" },
+      { type: "text", text: "✅ Felix 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
+      { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
+      { type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
+        { type: "text", text: "車牌 " + plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" },
+        { type: "text", text: "白色 Corolla Cross 油電車", align: "center", color: "#555555", size: "sm" },
       ]},
-      { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "📞 現在就撥 " + callNum, uri: "tel:" + callNum.replace(/[^0-9+]/g, "") } },
-      { type: "text", text: custIsMobile ? "（免付費 " + phone1 + " 限市話撥打）" : "（市話撥打免付費專線）", size: "sm", color: "#888888", align: "center" },
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
-      { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },
+      { type: "text", text: "本預約符合汽車運輸業管理規則第 91 條，以預約方式載客，享有乘客險與第三責任險保障 🛡️\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消。謝謝您！🙏", wrap: true },
     ]}}};
   await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.LINE_TOKEN },
-    body: JSON.stringify({ to: userId, messages: [flex] }),
+    body: JSON.stringify({ to: rec.userId, messages: [flex] }),
   }).catch(() => {});
 }
 async function pushText(env, userId, text) {
@@ -132,7 +125,7 @@ export default {
           await env.BOOKINGS.put("customer-meta", JSON.stringify(meta));
         }
         await env.BOOKINGS.put("booking:" + rec.id, JSON.stringify(rec));
-        if (body.status === "confirmed") await pushCallCard(env, rec.userId, rec.phone);
+        if (body.status === "confirmed") await pushConfirm(env, rec);
         if (body.status === "cancelled") await pushText(env, rec.userId, "您好，很抱歉，這筆預約（" + rec.datetime + " " + rec.type + "）因時間無法配合已取消 🙏 有其他時間需求歡迎再預約。");
         return json({ ok: true });
       }

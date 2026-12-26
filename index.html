@@ -235,10 +235,10 @@ setupMap("destMapBtn","destMap","dest");
     if(q.length<2||q==="查詢地址中…")return;
     timer=setTimeout(async()=>{
       try{
-        const r=await fetch("https://photon.komoot.io/api/?q="+encodeURIComponent("台中 "+q)+"&limit=1&lat=24.19&lon=120.66");
+        const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=tw&q="+encodeURIComponent("台中"+q));
         const j=await r.json();
-        const f=j.features&&j.features[0]; if(!f)return;
-        const [lng,lat]=f.geometry.coordinates;
+        const f=j&&j[0]; if(!f)return;
+        const lat=parseFloat(f.lat),lng=parseFloat(f.lon);
         const btn=id==="addr"?"addrMapBtn":"destMapBtn", mapId=id==="addr"?"addrMap":"destMap";
         if($(mapId).classList.contains("hidden"))$(btn).click();
         setTimeout(()=>{

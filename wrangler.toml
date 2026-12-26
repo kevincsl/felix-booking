@@ -1,0 +1,7 @@
+name = "felix-booking-api"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[kv_namespaces]]
+binding = "BOOKINGS"
+id = "343c0848e63249e7bebe8b7352177131"

@@ -39,7 +39,7 @@ async function pushConfirm(env, rec) {
         { type: "text", text: "白色 Corolla Cross 油電車", align: "center", color: "#555555", size: "sm" },
       ]},
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
-      { type: "text", text: "本預約符合汽車運輸業管理規則第 91 條，以預約方式載客，享有乘客險與第三責任險保障 🛡️\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消。謝謝您！🙏", wrap: true },
+      { type: "text", text: "本預約符合汽車運輸業管理規則第 91 條，以預約方式載客，享有乘客險與第三責任險保障 🛡️\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。\n謝謝您的信任預約！🙏", wrap: true },
     ]}}};
   await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",

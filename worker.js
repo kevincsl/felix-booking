@@ -32,7 +32,7 @@ async function pushConfirm(env, rec) {
   const plate = st.plate || "TEH-5858";
   const flex = { type: "flex", altText: "Felix 已確認接單 " + rec.datetime + " " + rec.type,
     contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
-      { type: "text", text: "✅ Felix 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
+      { type: "text", text: "✅ Felix Taxi 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
       { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
       { type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
         { type: "text", text: "車牌 " + plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" },

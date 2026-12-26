@@ -108,8 +108,8 @@ export default {
               { type: "text", text: driverNo, align: "center", color: "#E53935", weight: "bold", size: "4xl" },
               { type: "text", text: "車牌 " + plate, align: "center", color: "#B03A2E", weight: "bold", size: "xl" },
             ]},
-            { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "📞 按這裡直接撥打 " + phone1, uri: "tel:" + phone1.replace(/[^0-9+]/g, "") } },
-            ...(phone2 ? [{ type: "button", style: "secondary", action: { type: "uri", label: "📞 撥打 " + phone2, uri: "tel:" + phone2.replace(/[^0-9+]/g, "") } }] : []),
+            { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "📞 按這裡直接撥打 " + (phone2 || phone1), uri: "tel:" + (phone2 || phone1).replace(/[^0-9+]/g, "") } },
+            ...(phone2 ? [{ type: "text", text: "（免付費 " + phone1 + " 限市話撥打）", size: "sm", color: "#888888", align: "center" }] : []),
             { type: "text", text: "💛 暖心提醒", weight: "bold" },
             { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },
           ]}}};

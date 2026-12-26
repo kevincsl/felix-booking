@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Felix 預約接送</title>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,"Noto Sans TC",sans-serif;background:#faf7f2;color:#1a1a1a;padding:20px 16px 110px}
@@ -31,6 +33,8 @@ th{color:#96733c}
 #send:disabled{background:#c9c2b4}
 #msg{text-align:center;color:#b03a2e;margin-top:10px;font-size:15px;min-height:20px}
 .hidden{display:none}
+.map{height:260px;border-radius:12px;margin-top:10px;border:2px solid #e8e0d2;z-index:0}
+.mapbtn{margin-top:10px;padding:12px 16px;border:2px solid #96733c;border-radius:12px;background:#f7efe0;font-size:16px;font-weight:700;color:#7a5c2e}
 </style>
 </head>
 <body>
@@ -53,10 +57,14 @@ th{color:#96733c}
 
 <div class="step"><h2><span>4</span><span id="addrTitle">上車地址</span></h2>
 <input type="text" id="addr" placeholder="請輸入地址">
-<div class="hint" id="addrHint"></div></div>
+<div class="hint" id="addrHint"></div>
+<button class="mapbtn" id="addrMapBtn">用地圖選地點</button>
+<div class="map hidden" id="addrMap"></div></div>
 
 <div class="step hidden" id="destStep"><h2><span>5</span>目的地地址</h2>
-<input type="text" id="dest" placeholder="請輸入目的地地址"></div>
+<input type="text" id="dest" placeholder="請輸入目的地地址">
+<button class="mapbtn" id="destMapBtn">用地圖選地點</button>
+<div class="map hidden" id="destMap"></div></div>
 
 <div class="step"><h2><span id="lugNum">5</span>人數與行李規範</h2>
 <table>
@@ -142,6 +150,33 @@ $("send").onclick=async()=>{
     }
   }catch(e){ $("msg").textContent="送出失敗，請直接留言預約"; }
 };
+
+// map picker: tap to pin, reverse-geocode into the address field (editable)
+function setupMap(btnId,mapId,inputId){
+  let map,marker;
+  $(btnId).onclick=()=>{
+    const el=$(mapId); el.classList.toggle("hidden");
+    if(el.classList.contains("hidden"))return;
+    if(!map){
+      map=L.map(mapId).setView([24.19,120.66],13);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+      map.on("click",async e=>{
+        if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng).addTo(map);
+        $(inputId).value="查詢地址中…";
+        try{
+          const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=18&accept-language=zh-TW`);
+          const j=await r.json(); const a=j.address||{};
+          const parts=[a.city||a.town||a.county,a.suburb||a.city_district||a.district,a.road,(a.house_number?a.house_number+"號":"")].filter(Boolean);
+          $(inputId).value=parts.length?parts.join(""):(j.display_name||"");
+        }catch(_){ $(inputId).value=""; }
+        validate();
+      });
+    }
+    setTimeout(()=>map.invalidateSize(),50);
+  };
+}
+setupMap("addrMapBtn","addrMap","addr");
+setupMap("destMapBtn","destMap","dest");
 
 if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).catch(()=>{});
 </script>

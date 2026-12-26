@@ -95,7 +95,7 @@ const API="__API_URL__";
 const LIFF_ID = "2013437791-xZNCtVXy";
 let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
-const DIR={ "機場接送":["送機","接機"], "高鐵接送":["送站","接站"], "長程接送":null };
+const DIR={ "機場接送":[["送機","送機（搭機出國）"],["接機","接機（抵達回國）"]], "高鐵接送":[["送站","送站（搭高鐵出發）"],["接站","接站（高鐵抵達）"]], "長程接送":null };
 
 function pick(container,btn){[...container.children].forEach(b=>b.classList.remove("sel"));btn.classList.add("sel");validate();}
 
@@ -106,7 +106,7 @@ function setType(v){
   if(dirs){
     $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden"); $("lugNum").textContent="5"; $("phNum").textContent="6";
     $("dirTitle").textContent = v==="機場接送" ? "送機或接機" : "送站或接站";
-    $("dirs").innerHTML = dirs.map(d=>`<button class="opt" data-v="${d}">${d}</button>`).join("");
+    $("dirs").innerHTML = dirs.map(d=>`<button class="opt" data-v="${d[0]}">${d[1]}</button>`).join("");
     [...$("dirs").children].forEach(b=>b.onclick=()=>{dir=b.dataset.v;pick($("dirs"),b);addrLabel();});
   }else{
     $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden"); $("lugNum").textContent="6"; $("phNum").textContent="7";

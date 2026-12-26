@@ -101,14 +101,14 @@ export default {
         const flex = { type: "flex", altText: "已收到您的預約資訊，請進線" + fleet + "指定駕駛編號 " + driverNo,
           contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
             { type: "text", text: "您好，已收到您的預約資訊 🚕✨\n剩最後一步，完成正式派單 👇", weight: "bold", size: "lg", wrap: true },
-            { type: "text", text: "再麻煩您直接進線" + fleet + "派遣平台 📞", wrap: true },
+            { type: "text", text: "👇 請按下方綠色按鈕，撥打" + fleet + "派遣平台，告訴客服指定駕駛編號，完成正式派單", wrap: true },
             { type: "text", text: "叫車電話：" + phone1 + (phone2 ? "\n叫車電話：" + phone2 : ""), wrap: true },
             { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
               { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
               { type: "text", text: driverNo, align: "center", color: "#E53935", weight: "bold", size: "4xl" },
               { type: "text", text: "車牌 " + plate, align: "center", color: "#B03A2E", weight: "bold", size: "xl" },
             ]},
-            { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "📞 按這裡直接撥打 " + (phone2 || phone1), uri: "tel:" + (phone2 || phone1).replace(/[^0-9+]/g, "") } },
+            { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "📞 現在就撥 " + (phone2 || phone1), uri: "tel:" + (phone2 || phone1).replace(/[^0-9+]/g, "") } },
             ...(phone2 ? [{ type: "text", text: "（免付費 " + phone1 + " 限市話撥打）", size: "sm", color: "#888888", align: "center" }] : []),
             { type: "text", text: "💛 暖心提醒", weight: "bold" },
             { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },

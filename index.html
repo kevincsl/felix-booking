@@ -157,6 +157,7 @@ $("send").onclick=async()=>{
   lines.push("人數與行李：已確認符合規範");
   lines.push("聯絡電話："+$("phone").value.trim());
   if(window.__profileName)lines.push("LINE 名稱："+window.__profileName);
+  if(window.__userId)lines.push("LINE ID："+window.__userId);
   const text=lines.join("\n");
   try{
     if(window.liff && liff.isInClient() && !API.startsWith("__")){
@@ -244,7 +245,7 @@ $("tabMine").onclick=async()=>{
     });
   }catch(_){v.innerHTML='<div class="step">查詢失敗，請稍後再試</div>';}
 };
-if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(p=>{window.__profileName=p.displayName;}).catch(()=>{});
+if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(p=>{window.__profileName=p.displayName; window.__userId=p.userId;}).catch(()=>{});
 </script>
 </body>
 </html>

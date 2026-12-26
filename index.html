@@ -40,6 +40,12 @@ th{color:#96733c}
 <body>
 <h1>Felix 多元計程車</h1>
 <div class="sub">機場・高鐵・長程預約接送</div>
+<div class="opts" style="margin-bottom:16px">
+<button class="opt sel" id="tabBook">我要預約</button>
+<button class="opt" id="tabMine">我的預約</button>
+</div>
+<div id="mineView" class="hidden"></div>
+<div id="bookView">
 
 <div class="step"><h2><span>1</span>接送類型</h2>
 <div class="opts" id="types">
@@ -82,10 +88,11 @@ th{color:#96733c}
 <input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel">
 <div class="hint">方便 Felix 與您確認預約</div></div>
 
-<div id="msg"></div>
+</div><div id="msg"></div>
 <button id="send" disabled>送出預約</button>
 
 <script>
+const API="__API_URL__";
 const LIFF_ID = "2013437791-xZNCtVXy";
 let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
@@ -152,6 +159,12 @@ $("send").onclick=async()=>{
   if(window.__profileName)lines.push("LINE 名稱："+window.__profileName);
   const text=lines.join("\n");
   try{
+    if(window.liff && liff.isInClient() && !API.startsWith("__")){
+      await fetch(API+"/bookings",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+liff.getIDToken()},
+        body:JSON.stringify({type,dir,datetime:$("date").value+" "+sel.value,address:$("addr").value.trim(),
+          addressLabel:$("addrTitle").textContent,dest:type==="長程接送"?$("dest").value.trim():"",
+          pin:pinAddr?pinAddr.lat+","+pinAddr.lng:"",phone:$("phone").value.trim()})}).catch(()=>{});
+    }
     if(window.liff && liff.isInClient()){
       await liff.sendMessages([{type:"text",text}]);
       liff.closeWindow();
@@ -210,6 +223,27 @@ function locate(map,markerRef,inputId){
 setupMap("addrMapBtn","addrMap","addr");
 setupMap("destMapBtn","destMap","dest");
 
+// tabs + my bookings
+$("tabBook").onclick=()=>{$("tabBook").classList.add("sel");$("tabMine").classList.remove("sel");$("bookView").classList.remove("hidden");$("mineView").classList.add("hidden");$("send").classList.remove("hidden");};
+$("tabMine").onclick=async()=>{
+  $("tabMine").classList.add("sel");$("tabBook").classList.remove("sel");
+  $("bookView").classList.add("hidden");$("mineView").classList.remove("hidden");$("send").classList.add("hidden");
+  const v=$("mineView"); v.innerHTML='<div class="step">查詢中…</div>';
+  try{
+    const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
+    const j=await r.json(); const list=j.bookings||[];
+    if(!list.length){v.innerHTML='<div class="step">目前沒有預約單</div>';return;}
+    v.innerHTML=list.map(b=>`<div class="step"><h2>${b.type}${b.dir?"・"+b.dir:""} ${b.status==="cancelled"?'<span style="color:#b03a2e">（已取消）</span>':""}</h2>
+      <div style="line-height:1.8;font-size:16px">日期時間：${b.datetime}<br>${b.addressLabel||"地址"}：${b.address}${b.dest?"<br>目的地："+b.dest:""}<br>電話：${b.phone}</div>
+      ${b.status!=="cancelled"?`<button class="mapbtn" data-cancel="${b.id}">取消這筆預約</button>`:""}</div>`).join("");
+    v.querySelectorAll("[data-cancel]").forEach(btn=>btn.onclick=async()=>{
+      if(!confirm("確定取消這筆預約？"))return;
+      await fetch(API+"/bookings/"+btn.dataset.cancel+"/cancel",{method:"POST",headers:{"Authorization":"Bearer "+liff.getIDToken()}});
+      try{await liff.sendMessages([{type:"text",text:"【取消預約】"+btn.dataset.cancel}]);}catch(_){}
+      $("tabMine").click();
+    });
+  }catch(_){v.innerHTML='<div class="step">查詢失敗，請稍後再試</div>';}
+};
 if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(p=>{window.__profileName=p.displayName;}).catch(()=>{});
 </script>
 </body>

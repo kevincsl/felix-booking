@@ -95,7 +95,7 @@ const API="__API_URL__";
 const LIFF_ID = "2013437791-xZNCtVXy";
 let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
-const DIR={ "機場接送":[["送機","送機（搭機出國）"],["接機","接機（抵達回國）"]], "高鐵接送":[["送站","送站（搭高鐵出發）"],["接站","接站（高鐵抵達）"]], "長程接送":null };
+const DIR={ "機場接送":[["送機","送機（搭機出國）"],["接機","接機（抵達回國）"]], "高鐵接送":[["送站","送站（搭高鐵出發）"],["接站","接站（搭高鐵抵達）"]], "長程接送":null };
 
 function pick(container,btn){[...container.children].forEach(b=>b.classList.remove("sel"));btn.classList.add("sel");validate();}
 

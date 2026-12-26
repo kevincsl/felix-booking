@@ -274,7 +274,13 @@ $("tabMine").onclick=async()=>{
     });
   }catch(_){v.innerHTML='<div class="step">查詢失敗，請稍後再試</div>';}
 };
-if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(p=>{window.__profileName=p.displayName; window.__userId=p.userId;}).catch(()=>{});
+if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(async p=>{
+  window.__profileName=p.displayName; window.__userId=p.userId;
+  try{const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
+    const j=await r.json();const last=(j.bookings||[]).find(b=>b.phone);
+    if(last && !$("phone").value){$("phone").value=last.phone;validate();}
+  }catch(_){}
+}).catch(()=>{});
 </script>
 </body>
 </html>

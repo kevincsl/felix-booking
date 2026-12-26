@@ -164,6 +164,7 @@ if(!q && sp.get("liff.state")) q=new URLSearchParams(sp.get("liff.state")).get("
 setType({"airport":"機場接送","hsr":"高鐵接送","long":"長程接送"}[q]||"機場接送");
 
 $("send").onclick=async()=>{
+  $("send").disabled=true; $("send").textContent="送出中…";
   const lines=["【預約"+type+"】"];
   if(dir)lines.push("方向："+dir);
   lines.push("日期時間："+$("date").value+" "+sel.value);
@@ -182,15 +183,16 @@ $("send").onclick=async()=>{
           body:JSON.stringify({type,dir,datetime:$("date").value+" "+sel.value,address:$("addr").value.trim(),
             addressLabel:$("addrTitle").textContent,dest:type==="長程接送"?$("dest").value.trim():"",
             pin:pinAddr?pinAddr.lat+","+pinAddr.lng:"",pinDest:pinDest?pinDest.lat+","+pinDest.lng:"",people:Number($("people").value),bags:Number($("bags").value),phone:$("phone").value.trim()})});
-        if(r.status===409){const j=await r.json().catch(()=>({}));
-          $("msg").style.color="#c62828";$("msg").textContent=j.message||"該時段已滿，請改選其他時間";return;}
+        if(!r.ok){const j=await r.json().catch(()=>({}));
+          $("msg").style.color="#c62828";$("msg").textContent=j.message||"該時段已滿，請改選其他時間";
+          $("send").disabled=false;$("send").textContent="送出預約";return;}
       }
       await liff.sendMessages([{type:"text",text}]);
       liff.closeWindow();
     }else{
       $("msg").style.color="#2e7d32"; $("msg").textContent="（測試模式）"+text;
     }
-  }catch(e){ $("msg").textContent="送出失敗，請直接留言預約"; }
+  }catch(e){ $("msg").textContent="送出失敗，請直接留言預約"; $("send").disabled=false; $("send").textContent="送出預約"; }
 };
 
 const pinIcon=L.icon({iconUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",iconRetinaUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",shadowUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",iconSize:[25,41],iconAnchor:[12,41]});

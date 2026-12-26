@@ -155,6 +155,7 @@ $("send").onclick=async()=>{
   }catch(e){ $("msg").textContent="送出失敗，請直接留言預約"; }
 };
 
+const pinIcon=L.icon({iconUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",iconRetinaUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",shadowUrl:"https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",iconSize:[25,41],iconAnchor:[12,41]});
 // map picker: tap to pin, reverse-geocode into the address field (editable)
 function setupMap(btnId,mapId,inputId){
   let map,marker;
@@ -169,7 +170,7 @@ function setupMap(btnId,mapId,inputId){
         b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();locate(map,null,inputId);};return b;};
       locBtn.addTo(map);
       map.on("click",async e=>{
-        if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng).addTo(map);
+        if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng,{icon:pinIcon,draggable:true}).addTo(map);marker.on("dragend",()=>map.fire("click",{latlng:marker.getLatLng()}));
         if(inputId==="addr")pinAddr=e.latlng; else pinDest=e.latlng;
         $(inputId).value="查詢地址中…";
         try{

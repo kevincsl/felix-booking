@@ -136,6 +136,9 @@ function validate(){
   const ok = type && (type==="長程接送" || dir) && $("date").value && $("addr").value.trim()
     && (type!=="長程接送" || $("dest").value.trim()) && $("lugOk").checked && $("phone").value.replace(/\D/g,"").length>=9;
   $("send").disabled=!ok;
+  const miss=[]; if(!$("addr").value.trim())miss.push("地址"); if(type==="長程接送"&&!$("dest").value.trim())miss.push("目的地");
+  if(!$("lugOk").checked)miss.push("勾選行李確認"); if($("phone").value.replace(/\D/g,"").length<9)miss.push("聯絡電話");
+  $("msg").textContent=ok?"":"還缺："+miss.join("、");
 }
 ["addr","dest","date","phone"].forEach(id=>$(id).addEventListener("input",validate));
 $("lugOk").addEventListener("change",validate);

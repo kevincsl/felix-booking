@@ -156,7 +156,7 @@ export default {
       const all = JSON.parse((await env.BOOKINGS.get("all-bookings")) || "[]");
       all.unshift(id);
       await env.BOOKINGS.put("all-bookings", JSON.stringify(all.slice(0, 500)));
-      await pushText(env, user.userId, "您好，已收到您的預約資訊 🚕✨\nFelix 會盡快確認時間，確認後會再通知您完成最後一步，謝謝您！🙏");
+      await new Promise(r=>setTimeout(r,3000)); await pushText(env, user.userId, "您好，已收到您的預約資訊 🚕✨\nFelix 會盡快確認時間，確認後會再通知您完成最後一步，謝謝您！🙏");
       return json({ ok: true, id });
     }
 

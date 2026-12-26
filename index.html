@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Felix 預約接送</title>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"Noto Sans TC",sans-serif;background:#faf7f2;color:#1a1a1a;padding:20px 16px 110px}
+h1{font-size:26px;margin-bottom:4px}
+.sub{color:#96733c;font-size:15px;margin-bottom:20px}
+.step{background:#fff;border:1px solid #e8e0d2;border-radius:16px;padding:18px;margin-bottom:14px}
+.step h2{font-size:17px;margin-bottom:12px}
+.step h2 span{color:#96733c;margin-right:6px}
+.opts{display:flex;gap:10px;flex-wrap:wrap}
+.opt{flex:1;min-width:100px;padding:16px 8px;border:2px solid #e8e0d2;border-radius:12px;background:#fff;font-size:17px;font-weight:700;text-align:center;cursor:pointer}
+.opt small{display:block;font-size:13px;font-weight:400;color:#8a7f6d;margin-top:4px}
+.opt.sel{border-color:#96733c;background:#f7efe0}
+input[type=text]{width:100%;padding:15px;border:2px solid #e8e0d2;border-radius:12px;font-size:17px}
+input[type=date],select{padding:14px;border:2px solid #e8e0d2;border-radius:12px;font-size:17px;background:#fff}
+.dt{display:flex;gap:8px;flex-wrap:wrap}
+.dt input{flex:1.4}.dt select{flex:1}
+.hint{font-size:13px;color:#8a7f6d;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 6px;border-bottom:1px solid #efe8da;text-align:left}
+th{color:#96733c}
+.confirm{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:16px;line-height:1.5}
+.confirm input{width:24px;height:24px;flex:none;margin-top:1px}
+#send{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));padding:18px;border:0;border-radius:14px;background:#06c755;color:#fff;font-size:19px;font-weight:700}
+#send:disabled{background:#c9c2b4}
+#msg{text-align:center;color:#b03a2e;margin-top:10px;font-size:15px;min-height:20px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<h1>Felix 多元計程車</h1>
+<div class="sub">機場・高鐵・長程預約接送</div>
+
+<div class="step"><h2><span>1</span>接送類型</h2>
+<div class="opts" id="types">
+<button class="opt" data-v="機場接送">機場接送<small>台中國際機場</small></button>
+<button class="opt" data-v="高鐵接送">高鐵接送<small>高鐵台中站</small></button>
+<button class="opt" data-v="長程接送">長程接送<small>車程超過 1 小時</small></button>
+</div></div>
+
+<div class="step" id="dirStep"><h2><span>2</span><span id="dirTitle">送機或接機</span></h2>
+<div class="opts" id="dirs"></div></div>
+
+<div class="step"><h2><span>3</span>日期時間</h2>
+<div class="dt"><input type="date" id="date"><select id="time"></select></div>
+<div class="hint">以 10 分鐘為單位，建議提前 1 小時以上預約</div></div>
+
+<div class="step"><h2><span>4</span><span id="addrTitle">上車地址</span></h2>
+<input type="text" id="addr" placeholder="請輸入地址">
+<div class="hint" id="addrHint"></div></div>
+
+<div class="step hidden" id="destStep"><h2><span>5</span>目的地地址</h2>
+<input type="text" id="dest" placeholder="請輸入目的地地址"></div>
+
+<div class="step"><h2><span id="lugNum">5</span>人數與行李規範</h2>
+<table>
+<tr><th>乘車人數</th><th>21–29 吋行李箱</th></tr>
+<tr><td>1 人</td><td>4 件（1 件放前座）</td></tr>
+<tr><td>2 人</td><td>2 件（1 件放前座）</td></tr>
+<tr><td>3 人</td><td>1 件（放前座）</td></tr>
+<tr><td>4 人</td><td>無大行李空間</td></tr>
+</table>
+<div class="hint">貼身小包 30cm 內免計；21 吋以下隨身包袋 2 件計 1 件；高爾夫球袋計 1 件；折疊輪椅計 2 件；單車拆輪組計 3 件。輪椅請折疊，特殊行李請先留言詢問。</div>
+<label class="confirm"><input type="checkbox" id="lugOk"><span>我已閱讀，確認人數與行李符合上表規範</span></label>
+</div>
+
+<div id="msg"></div>
+<button id="send" disabled>送出預約</button>
+
+<script>
+const LIFF_ID = "__LIFF_ID__";
+let type="", dir="";
+const $=id=>document.getElementById(id);
+const DIR={ "機場接送":["送機","接機"], "高鐵接送":["送站","接站"], "長程接送":null };
+
+function pick(container,btn){[...container.children].forEach(b=>b.classList.remove("sel"));btn.classList.add("sel");validate();}
+
+function setType(v){
+  type=v;
+  [...$("types").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v));
+  const dirs=DIR[v]; dir="";
+  if(dirs){
+    $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden"); $("lugNum").textContent="5";
+    $("dirTitle").textContent = v==="機場接送" ? "送機或接機" : "送站或接站";
+    $("dirs").innerHTML = dirs.map(d=>`<button class="opt" data-v="${d}">${d}</button>`).join("");
+    [...$("dirs").children].forEach(b=>b.onclick=()=>{dir=b.dataset.v;pick($("dirs"),b);addrLabel();});
+  }else{
+    $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden"); $("lugNum").textContent="6";
+  }
+  addrLabel(); validate();
+}
+function addrLabel(){
+  if(type==="長程接送"){$("addrTitle").textContent="上車地址";$("addrHint").textContent="上車地點以北屯、西屯、北區、西區、大雅區為佳";}
+  else if(dir==="接機"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接機後送達的地址";}
+  else if(dir==="接站"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接站後送達的地址";}
+  else{$("addrTitle").textContent="上車地址";$("addrHint").textContent="上車地點以北屯、西屯、北區、西區、大雅區為佳";}
+}
+[...$("types").children].forEach(b=>b.onclick=()=>setType(b.dataset.v));
+
+// time options every 10 min
+const sel=$("time");
+for(let h=0;h<24;h++)for(let m=0;m<60;m+=10){
+  const t=String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
+  sel.add(new Option(t,t));
+}
+const now=new Date(); now.setMinutes(Math.ceil((now.getMinutes()+60)/10)*10,0,0);
+$("date").value=now.toISOString().slice(0,10);
+$("date").min=new Date().toISOString().slice(0,10);
+sel.value=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
+
+function validate(){
+  const ok = type && (type==="長程接送" || dir) && $("date").value && $("addr").value.trim()
+    && (type!=="長程接送" || $("dest").value.trim()) && $("lugOk").checked;
+  $("send").disabled=!ok;
+}
+["addr","dest","date"].forEach(id=>$(id).addEventListener("input",validate));
+$("lugOk").addEventListener("change",validate);
+
+const q=new URLSearchParams(location.search).get("type");
+setType({"airport":"機場接送","hsr":"高鐵接送","long":"長程接送"}[q]||"機場接送");
+
+$("send").onclick=async()=>{
+  const lines=["【預約"+type+"】"];
+  if(dir)lines.push("方向："+dir);
+  lines.push("日期時間："+$("date").value+" "+sel.value);
+  lines.push($("addrTitle").textContent+"："+$("addr").value.trim());
+  if(type==="長程接送")lines.push("目的地地址："+$("dest").value.trim());
+  lines.push("人數與行李：已確認符合規範");
+  const text=lines.join("\n");
+  try{
+    if(window.liff && liff.isInClient()){
+      await liff.sendMessages([{type:"text",text}]);
+      liff.closeWindow();
+    }else{
+      $("msg").style.color="#2e7d32"; $("msg").textContent="（測試模式）"+text;
+    }
+  }catch(e){ $("msg").textContent="送出失敗，請直接留言預約"; }
+};
+
+if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).catch(()=>{});
+</script>
+</body>
+</html>

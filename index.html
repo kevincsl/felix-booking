@@ -172,7 +172,7 @@ function setupMap(btnId,mapId,inputId){
         try{
           const r=await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${e.latlng.lat}&lon=${e.latlng.lng}&zoom=18&accept-language=zh-TW`);
           const j=await r.json(); const a=j.address||{};
-          const parts=[a.city||a.town||a.county,a.suburb||a.city_district||a.district,a.road,(a.house_number?a.house_number+"號":"")].filter(Boolean);
+          const parts=[a.city||a.town||a.county,a.suburb||a.city_district||a.district,a.road,(a.house_number?(a.house_number.endsWith("號")?a.house_number:a.house_number+"號"):"")].filter(Boolean);
           $(inputId).value=parts.length?parts.join(""):(j.display_name||"");
         }catch(_){ $(inputId).value=""; }
         validate();

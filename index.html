@@ -244,7 +244,7 @@ setupMap("destMapBtn","destMap","dest");
         setTimeout(()=>{
           const m=maps[mapId]; if(!m)return;
           m.setView([lat,lng],16);
-          if(m._pin)m._pin.setLatLng([lat,lng]); else m._pin=L.marker([lat,lng],{icon:pinIcon,draggable:true}).addTo(m);
+          if(m._pin)m._pin.setLatLng([lat,lng]); else m._pin=L.circleMarker([lat,lng],{radius:12,color:"#fff",weight:3,fillColor:"#e53935",fillOpacity:1}).addTo(m);
           if(id==="addr")pinAddr=L.latLng(lat,lng); else pinDest=L.latLng(lat,lng);
         },150);
       }catch(_){$("msg").textContent="地圖搜尋失敗，可手動點地圖";}

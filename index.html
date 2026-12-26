@@ -166,7 +166,7 @@ $("send").onclick=async()=>{
       await fetch(API+"/bookings",{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+liff.getIDToken()},
         body:JSON.stringify({type,dir,datetime:$("date").value+" "+sel.value,address:$("addr").value.trim(),
           addressLabel:$("addrTitle").textContent,dest:type==="長程接送"?$("dest").value.trim():"",
-          pin:pinAddr?pinAddr.lat+","+pinAddr.lng:"",phone:$("phone").value.trim()})}).catch(()=>{});
+          pin:pinAddr?pinAddr.lat+","+pinAddr.lng:"",pinDest:pinDest?pinDest.lat+","+pinDest.lng:"",phone:$("phone").value.trim()})}).catch(()=>{});
     }
     if(window.liff && liff.isInClient()){
       await liff.sendMessages([{type:"text",text}]);

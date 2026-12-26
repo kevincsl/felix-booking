@@ -135,9 +135,10 @@ sel.value=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).pa
 
 function validate(){
   const ok = type && (type==="長程接送" || dir) && $("date").value && $("addr").value.trim()
-    && (type!=="長程接送" || $("dest").value.trim()) && $("lugOk").checked && $("phone").value.replace(/\D/g,"").length>=9;
+    && (type!=="長程接送" || $("dest").value.trim()) && pinAddr && (type!=="長程接送" || pinDest) && $("lugOk").checked && $("phone").value.replace(/\D/g,"").length>=9;
   $("send").disabled=!ok;
   const miss=[]; if(!$("addr").value.trim())miss.push("地址"); if(type==="長程接送"&&!$("dest").value.trim())miss.push("目的地");
+  if($("addr").value.trim()&&!pinAddr)miss.push("點地圖確認位置"); if(type==="長程接送"&&$("dest").value.trim()&&!pinDest)miss.push("點地圖確認目的地位置");
   if(!$("lugOk").checked)miss.push("勾選行李確認"); if($("phone").value.replace(/\D/g,"").length<9)miss.push("聯絡電話");
   $("msg").textContent=ok?"":"還缺："+miss.join("、");
 }
@@ -247,7 +248,7 @@ setupMap("destMapBtn","destMap","dest");
           const m=maps[mapId]; if(!m)return;
           m.setView([lat,lng],16);
           if(m._pin)m._pin.setLatLng([lat,lng]); else m._pin=L.circleMarker([lat,lng],{radius:12,color:"#fff",weight:3,fillColor:"#e53935",fillOpacity:1}).addTo(m);
-          if(id==="addr")pinAddr=L.latLng(lat,lng); else pinDest=L.latLng(lat,lng);
+          if(id==="addr")pinAddr=L.latLng(lat,lng); else pinDest=L.latLng(lat,lng); validate();
         },150);
       }catch(_){$("msg").textContent="地圖搜尋失敗，可手動點地圖";}
     },500);

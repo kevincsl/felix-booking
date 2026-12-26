@@ -185,7 +185,7 @@ function setupMap(btnId,mapId,inputId){
     const el=$(mapId); el.classList.toggle("hidden");
     if(el.classList.contains("hidden"))return;
     if(!map){
-      map=L.map(mapId).setView([24.19,120.66],13);
+      map=L.map(mapId).setView([24.19,120.66],13); maps[mapId]=map;
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
       const locBtn=L.control({position:"topright"});
       locBtn.onAdd=()=>{const b=L.DomUtil.create("button");b.textContent="◎ 我的位置";b.style.cssText="padding:10px 14px;border:2px solid #96733c;border-radius:10px;background:#fff;font-size:15px;font-weight:700";
@@ -223,8 +223,34 @@ function locate(map,markerRef,inputId){
     map.fire("click",{latlng:L.latLng(lat,lng)});
   },()=>{ $(inputId).placeholder="定位失敗，請用地圖點選或手動輸入"; },{enableHighAccuracy:true,timeout:8000});
 }
+const maps={};
 setupMap("addrMapBtn","addrMap","addr");
 setupMap("destMapBtn","destMap","dest");
+// type a landmark/address -> show it on the map with a pin (text kept as typed)
+["addr","dest"].forEach(id=>{
+  let timer;
+  $(id).addEventListener("input",()=>{
+    clearTimeout(timer);
+    const q=$(id).value.trim();
+    if(q.length<2||q==="查詢地址中…")return;
+    timer=setTimeout(async()=>{
+      try{
+        const r=await fetch("https://photon.komoot.io/api/?q="+encodeURIComponent("台中 "+q)+"&limit=1&lat=24.19&lon=120.66");
+        const j=await r.json();
+        const f=j.features&&j.features[0]; if(!f)return;
+        const [lng,lat]=f.geometry.coordinates;
+        const btn=id==="addr"?"addrMapBtn":"destMapBtn", mapId=id==="addr"?"addrMap":"destMap";
+        if($(mapId).classList.contains("hidden"))$(btn).click();
+        setTimeout(()=>{
+          const m=maps[mapId]; if(!m)return;
+          m.setView([lat,lng],16);
+          if(m._pin)m._pin.setLatLng([lat,lng]); else m._pin=L.marker([lat,lng],{icon:pinIcon,draggable:true}).addTo(m);
+          if(id==="addr")pinAddr=L.latLng(lat,lng); else pinDest=L.latLng(lat,lng);
+        },150);
+      }catch(_){}
+    },700);
+  });
+});
 
 // tabs + my bookings
 $("tabBook").onclick=()=>{$("tabBook").classList.add("sel");$("tabMine").classList.remove("sel");$("bookView").classList.remove("hidden");$("mineView").classList.add("hidden");$("send").classList.remove("hidden");};

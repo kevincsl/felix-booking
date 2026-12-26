@@ -270,7 +270,8 @@ $("tabMine").onclick=async()=>{
       ${b.status!=="cancelled"?`<button class="mapbtn" data-cancel="${b.id}">取消這筆預約</button>`:""}</div>`).join("");
     v.querySelectorAll("[data-cancel]").forEach(btn=>btn.onclick=async()=>{
       if(!confirm("確定取消這筆預約？"))return;
-      await fetch(API+"/bookings/"+btn.dataset.cancel+"/cancel",{method:"POST",headers:{"Authorization":"Bearer "+liff.getIDToken()}});
+      const cr=await fetch(API+"/bookings/"+btn.dataset.cancel+"/cancel",{method:"POST",headers:{"Authorization":"Bearer "+liff.getIDToken()}});
+      if(!cr.ok){const cj=await cr.json().catch(()=>({}));alert(cj.message||"取消失敗，請致電司機人工取消");return;}
       try{await liff.sendMessages([{type:"text",text:"【取消預約】"+btn.dataset.cancel}]);}catch(_){$("msg").textContent="地圖搜尋失敗，可手動點地圖";}
       $("tabMine").click();
     });

@@ -123,13 +123,14 @@ function addrLabel(){
 
 // time options every 10 min
 const sel=$("time");
-for(let h=0;h<24;h++)for(let m=0;m<60;m+=10){
+for(let h=5;h<=21;h++)for(let m=0;m<60;m+=10){if(h===5&&m<30)continue;if(h===21&&m>0)continue;
   const t=String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
   sel.add(new Option(t,t));
 }
 const now=new Date(); now.setMinutes(Math.ceil((now.getMinutes()+60)/10)*10,0,0);
 $("date").value=now.toISOString().slice(0,10);
 $("date").min=new Date().toISOString().slice(0,10);
+$("date").max=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
 sel.value=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).padStart(2,"0");
 
 function validate(){

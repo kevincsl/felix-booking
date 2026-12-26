@@ -115,8 +115,8 @@ function setType(v){
 }
 function addrLabel(){
   if(type==="長程接送"){$("addrTitle").textContent="上車地址";$("addrHint").textContent="上車地點以北屯、西屯、北區、西區、大雅區為佳";}
-  else if(dir==="接機"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接機後送達的地址";}
-  else if(dir==="接站"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接站後送達的地址";}
+  else if(dir==="接機"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接機後送達的地址，可輸入地標（例：中國醫、逢甲夜市）";}
+  else if(dir==="接站"){$("addrTitle").textContent="目的地地址";$("addrHint").textContent="接站後送達的地址，可輸入地標（例：中國醫、逢甲夜市）";}
   else{$("addrTitle").textContent="上車地址";$("addrHint").textContent="上車地點以北屯、西屯、北區、西區、大雅區為佳";}
 }
 [...$("types").children].forEach(b=>b.onclick=()=>setType(b.dataset.v));

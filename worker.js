@@ -91,6 +91,7 @@ export default {
             { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
               { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
               { type: "text", text: "5448", align: "center", color: "#E53935", weight: "bold", size: "4xl" },
+              { type: "text", text: "車牌 TEH-5858", align: "center", color: "#B03A2E", weight: "bold", size: "xl" },
             ]},
             { type: "text", text: "💛 暖心提醒", weight: "bold" },
             { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },

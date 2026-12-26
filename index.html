@@ -159,7 +159,6 @@ $("send").onclick=async()=>{
   lines.push("人數與行李：已確認符合規範");
   lines.push("聯絡電話："+$("phone").value.trim());
   if(window.__profileName)lines.push("LINE 名稱："+window.__profileName);
-  if(window.__userId)lines.push("LINE ID："+window.__userId);
   const text=lines.join("\n");
   try{
     if(window.liff && liff.isInClient() && !API.startsWith("__")){

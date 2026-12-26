@@ -78,6 +78,10 @@ th{color:#96733c}
 <label class="confirm"><input type="checkbox" id="lugOk"><span>我已閱讀，確認人數與行李符合上表規範</span></label>
 </div>
 
+<div class="step"><h2><span id="phNum">6</span>聯絡電話</h2>
+<input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel">
+<div class="hint">方便 Felix 與您確認預約</div></div>
+
 <div id="msg"></div>
 <button id="send" disabled>送出預約</button>
 
@@ -94,12 +98,12 @@ function setType(v){
   [...$("types").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v));
   const dirs=DIR[v]; dir="";
   if(dirs){
-    $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden"); $("lugNum").textContent="5";
+    $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden"); $("lugNum").textContent="5"; $("phNum").textContent="6";
     $("dirTitle").textContent = v==="機場接送" ? "送機或接機" : "送站或接站";
     $("dirs").innerHTML = dirs.map(d=>`<button class="opt" data-v="${d}">${d}</button>`).join("");
     [...$("dirs").children].forEach(b=>b.onclick=()=>{dir=b.dataset.v;pick($("dirs"),b);addrLabel();});
   }else{
-    $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden"); $("lugNum").textContent="6";
+    $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden"); $("lugNum").textContent="6"; $("phNum").textContent="7";
   }
   addrLabel(); validate();
 }
@@ -124,10 +128,10 @@ sel.value=String(now.getHours()).padStart(2,"0")+":"+String(now.getMinutes()).pa
 
 function validate(){
   const ok = type && (type==="長程接送" || dir) && $("date").value && $("addr").value.trim()
-    && (type!=="長程接送" || $("dest").value.trim()) && $("lugOk").checked;
+    && (type!=="長程接送" || $("dest").value.trim()) && $("lugOk").checked && $("phone").value.replace(/\D/g,"").length>=9;
   $("send").disabled=!ok;
 }
-["addr","dest","date"].forEach(id=>$(id).addEventListener("input",validate));
+["addr","dest","date","phone"].forEach(id=>$(id).addEventListener("input",validate));
 $("lugOk").addEventListener("change",validate);
 
 const sp=new URLSearchParams(location.search);
@@ -144,6 +148,8 @@ $("send").onclick=async()=>{
   if(type==="長程接送"){lines.push("目的地地址："+$("dest").value.trim());
   if(pinDest)lines.push("目的地圖釘：https://www.google.com/maps?q="+pinDest.lat.toFixed(6)+","+pinDest.lng.toFixed(6));}
   lines.push("人數與行李：已確認符合規範");
+  lines.push("聯絡電話："+$("phone").value.trim());
+  if(window.__profileName)lines.push("LINE 名稱："+window.__profileName);
   const text=lines.join("\n");
   try{
     if(window.liff && liff.isInClient()){
@@ -204,7 +210,7 @@ function locate(map,markerRef,inputId){
 setupMap("addrMapBtn","addrMap","addr");
 setupMap("destMapBtn","destMap","dest");
 
-if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).catch(()=>{});
+if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(p=>{window.__profileName=p.displayName;}).catch(()=>{});
 </script>
 </body>
 </html>

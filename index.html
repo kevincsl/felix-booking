@@ -82,7 +82,7 @@ th{color:#96733c}
 <button id="send" disabled>送出預約</button>
 
 <script>
-const LIFF_ID = "__LIFF_ID__";
+const LIFF_ID = "2013437791-xZNCtVXy";
 let type="", dir="";
 const $=id=>document.getElementById(id);
 const DIR={ "機場接送":["送機","接機"], "高鐵接送":["送站","接站"], "長程接送":null };
@@ -130,7 +130,9 @@ function validate(){
 ["addr","dest","date"].forEach(id=>$(id).addEventListener("input",validate));
 $("lugOk").addEventListener("change",validate);
 
-const q=new URLSearchParams(location.search).get("type");
+const sp=new URLSearchParams(location.search);
+let q=sp.get("type");
+if(!q && sp.get("liff.state")) q=new URLSearchParams(sp.get("liff.state")).get("type");
 setType({"airport":"機場接送","hsr":"高鐵接送","long":"長程接送"}[q]||"機場接送");
 
 $("send").onclick=async()=>{

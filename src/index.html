@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Felix 預約接送</title>
+<title>__BRAND__ 預約接送</title>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -38,7 +38,7 @@ th{color:#96733c}
 </style>
 </head>
 <body>
-<h1>Felix 多元計程車</h1>
+<h1>__HEADLINE__</h1>
 <div class="sub">機場・高鐵・長程預約接送</div>
 <div class="opts" style="margin-bottom:16px">
 <button class="opt sel" id="tabBook">我要預約</button>
@@ -63,7 +63,7 @@ th{color:#96733c}
 
 <div class="step"><h2><span>4</span><span id="addrTitle">上車地址</span></h2>
 <input type="text" id="addr" placeholder="請輸入地址">
-<div class="hint" id="addrHint"></div><div class="hint">地圖/GPS 為預估位置，地址若有錯誤請手動修改，圖釘可拖曳微調；送出時會一併附上圖釘 GPS 位置給 Felix。</div>
+<div class="hint" id="addrHint"></div><div class="hint">地圖/GPS 為預估位置，地址若有錯誤請手動修改，圖釘可拖曳微調；送出時會一併附上圖釘 GPS 位置給司機。</div>
 <button class="mapbtn" id="addrMapBtn">用地圖選地點</button>
 <div class="map hidden" id="addrMap"></div></div>
 
@@ -90,14 +90,14 @@ th{color:#96733c}
 
 <div class="step"><h2><span id="phNum">6</span>聯絡電話</h2>
 <input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel" list="phoneList"><datalist id="phoneList"></datalist>
-<div class="hint">方便 Felix 與您確認預約</div></div>
+<div class="hint">方便司機與您確認預約</div></div>
 
 </div><div id="msg"></div>
 <button id="send" disabled>送出預約</button>
 
 <script>
 const API="__API_URL__";
-const LIFF_ID = "2013437791-xZNCtVXy";
+const LIFF_ID = "__LIFF_ID__";
 let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");

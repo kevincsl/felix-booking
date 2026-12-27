@@ -1,6 +1,6 @@
-// Felix booking API — Cloudflare Worker + KV (BOOKINGS) + D1 (DB)
+// 計程車熟客預約系統 API — Cloudflare Worker + KV (BOOKINGS) + D1 (DB)，多司機版
 // 原始檔：src/worker.src.js。請用 tools/build.py 產生根目錄的 worker.js，不要手改 worker.js。
-// Verifies LINE ID token (LINE Login channel 2013437791) on every customer request.
+// 客人請求一律用「該司機」的 LINE Login Channel ID 驗證 ID token。
 const PAGE_B64="@@PAGE_B64@@";
 const PAGE=new TextDecoder().decode(Uint8Array.from(atob(PAGE_B64),c=>c.charCodeAt(0)));
 const ADMIN_PAGE_B64="@@ADMIN_B64@@";
@@ -174,6 +174,11 @@ function d1Store(env, driverId) {
 const WRITE_METHODS = ["putSettings", "putMeta", "updateBooking", "audit"];
 function makeStore(env, driverId = DRIVER_ID) {
   const mode = dataMode(env);
+  // 其他司機的資料只存在 D1（KV 的鍵沒有分司機），需要 DATA_MODE 為 d1 或 d1only
+  if (driverId !== DRIVER_ID) {
+    if (!env.DB || (mode !== "d1" && mode !== "d1only")) return null;
+    return Object.assign(Object.create(d1Store(env, driverId)), { mode: "d1only" });
+  }
   const kv = kvStore(env);
   if (mode === "kv") return Object.assign(kv, { mode });
   const d1 = d1Store(env, driverId);
@@ -259,27 +264,102 @@ async function verifyMigration(env) {
   return r;
 }
 
-async function verify(req) {
+// =====================================================================
+// 司機（多司機核心）
+//   每位司機：drivers 表（狀態）、driver_settings（品牌、車型…、tier）、driver_secrets（LINE 設定，AES-GCM 加密）
+//   路由：客人表單 /d/<driverId>/，API /d/<driverId>/bookings…；舊的 / 與 /bookings 視為 felix
+// =====================================================================
+const DRIVER_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
+// Felix 的舊設定（D1 裡還沒填時才用），其他司機沒有任何預設值
+const FELIX_FALLBACK = {
+  settings: { brand: "Felix Taxi", headline: "Felix 多元計程車", plate: "TEH-5858", carModel: "Corolla Cross 油電車", carColor: "白色" },
+  creds: { loginChannelId: CLIENT_ID, liffId: "2013437791-xZNCtVXy" },
+};
+const SECRET_FIELDS = ["loginChannelId", "liffId", "messagingToken", "channelSecret"];
+
+// ---------- AES-GCM 加密（主金鑰：Worker secret SECRETS_KEY，base64 32 bytes） ----------
+const b64e = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64d = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function aesKey(env, version) {
+  const raw = version === 1 ? env.SECRETS_KEY : env["SECRETS_KEY_V" + version];
+  if (!raw) throw new Error("missing SECRETS_KEY" + (version === 1 ? "" : "_V" + version));
+  const bytes = b64d(raw);
+  if (bytes.length !== 32) throw new Error("SECRETS_KEY must be 32 bytes (base64)");
+  return crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+}
+const keyVersion = env => Number(env.SECRETS_KEY_VERSION) || 1;
+async function encryptJSON(env, obj, aad) {
+  const v = keyVersion(env), iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: new TextEncoder().encode(aad) }, await aesKey(env, v), new TextEncoder().encode(JSON.stringify(obj)));
+  return { v, iv: b64e(iv), ct: b64e(ct) };
+}
+async function decryptJSON(env, row, aad) {
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64d(row.iv), additionalData: new TextEncoder().encode(aad) }, await aesKey(env, row.key_version), b64d(row.enc));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+const hintOf = v => v ? "已設定（末 4 碼 " + String(v).slice(-4) + "）" : "";
+
+async function getSecrets(env, driverId) {
+  if (env.DB) {
+    const row = await env.DB.prepare("SELECT * FROM driver_secrets WHERE driver_id=?").bind(driverId).first();
+    if (row) return await decryptJSON(env, row, "driver:" + driverId);
+  }
+  return {};
+}
+async function putSecrets(env, driverId, patch) {
+  const cur = await getSecrets(env, driverId);
+  for (const f of SECRET_FIELDS) if (typeof patch[f] === "string" && patch[f].trim()) cur[f] = patch[f].trim().slice(0, 400);
+  const e = await encryptJSON(env, cur, "driver:" + driverId);
+  const hints = {}; for (const f of SECRET_FIELDS) hints[f] = hintOf(cur[f]);
+  await env.DB.prepare("INSERT OR REPLACE INTO driver_secrets (driver_id,enc,iv,key_version,hints,updated_at) VALUES (?,?,?,?,?,?)")
+    .bind(driverId, e.ct, e.iv, e.v, JSON.stringify(hints), new Date().toISOString()).run();
+  return hints;
+}
+
+// 讀一位司機的完整資料。找不到回 null。
+async function loadDriver(env, driverId) {
+  if (!DRIVER_ID_RE.test(driverId || "")) return null;
+  const store = makeStore(env, driverId);
+  if (!store) return null;
+  let status = "active";
+  if (env.DB) {
+    const row = await env.DB.prepare("SELECT status FROM drivers WHERE id=?").bind(driverId).first();
+    if (row) status = row.status; else if (driverId !== DRIVER_ID) return null;
+  } else if (driverId !== DRIVER_ID) return null;
+  const isFelix = driverId === DRIVER_ID;
+  const raw = await store.getSettings();
+  const settings = isFelix ? { ...FELIX_FALLBACK.settings, ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== "" && v != null)) } : raw;
+  let secrets = {};
+  try { secrets = await getSecrets(env, driverId); } catch (e) { secrets = {}; } // 主金鑰沒設或解不開時視為未設定
+  const creds = {
+    loginChannelId: secrets.loginChannelId || (isFelix ? FELIX_FALLBACK.creds.loginChannelId : ""),
+    liffId: secrets.liffId || (isFelix ? FELIX_FALLBACK.creds.liffId : ""),
+    messagingToken: secrets.messagingToken || (isFelix ? (env.LINE_TOKEN || "") : ""),
+  };
+  return { id: driverId, status, settings, rawSettings: raw, creds, store };
+}
+
+async function verify(req, clientId) {
   const auth = req.headers.get("Authorization") || "";
   const token = auth.replace(/^Bearer\s+/i, "");
-  if (!token) return null;
+  if (!token || !clientId) return null;
   const r = await fetch("https://api.line.me/oauth2/v2.1/verify", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ id_token: token, client_id: CLIENT_ID }),
+    body: new URLSearchParams({ id_token: token, client_id: clientId }),
   });
   if (!r.ok) return null;
   const j = await r.json();
   return j.sub ? { userId: j.sub, name: j.name || "" } : null;
 }
 
-// ---------- 後台登入（LINE Login＋session cookie；多司機版沿用） ----------
+// ---------- 後台登入（LINE Login＋session cookie） ----------
 // 需要的設定（wrangler secret）：
 //   ADMIN_LOGIN_CHANNEL_ID、ADMIN_LOGIN_CHANNEL_SECRET：平台自己的 LINE Login 頻道（後台專用）
-//   ADMIN_LINE_USER_IDS：管理者的 LINE userId（該頻道 Provider 下），逗號分隔；D1 模式下 admins 表也算
-//   司機帳號：KV "driver-accounts" 或 D1 driver_accounts 表（依 DATA_MODE），單人版 driverId 一律 felix
-//   ADMIN_KEY：舊的管理密碼，過渡期保留；設 ADMIN_KEY_LOGIN=off 即停用
-// Session 存在 KV（有到期時間），不搬 D1。
+//   ADMIN_LINE_USER_IDS：管理者的 LINE userId，逗號分隔；D1 admins 表也算
+//   司機帳號：D1 driver_accounts 表（KV 模式時用 KV "driver-accounts"）
+//   ADMIN_KEY：舊的管理密碼（只能進 felix 的司機後台），設 ADMIN_KEY_LOGIN=off 即停用
+// Session 存在 KV（有到期時間）。
 const SESSION_TTL = 12 * 3600;
 const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, "0")).join("");
 const randToken = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -300,10 +380,10 @@ const setCookie = (name, val, maxAge, sameSite = "Strict") =>
   `${name}=${encodeURIComponent(val)}; Path=/admin; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
 const lineLoginOn = env => !!(env.ADMIN_LOGIN_CHANNEL_ID && env.ADMIN_LOGIN_CHANNEL_SECRET);
 const keyLoginOn = env => !!env.ADMIN_KEY && env.ADMIN_KEY_LOGIN !== "off";
-async function roleFor(env, store, sub) {
+async function roleFor(env, platform, sub) {
   const admins = String(env.ADMIN_LINE_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
-  if (admins.includes(sub) || await store.isAdmin(sub)) return { role: "admin", driverId: DRIVER_ID };
-  const d = await store.driverOf(sub);
+  if (admins.includes(sub) || await platform.isAdmin(sub)) return { role: "admin", driverId: "" };
+  const d = await platform.driverOf(sub);
   return d ? { role: "driver", driverId: d } : null;
 }
 async function getAuth(req, env) {
@@ -312,7 +392,6 @@ async function getAuth(req, env) {
     const raw = await env.BOOKINGS.get("session:" + await sha256hex(t));
     if (raw) { const s = JSON.parse(raw); if (s.exp > Date.now()) return s; }
   }
-  // 過渡期：舊管理密碼視為「司機」角色（不能改等級）
   if (keyLoginOn(env)) {
     const k = req.headers.get("x-admin-key") || "";
     if (k && await safeEqual(k, env.ADMIN_KEY)) return { role: "driver", driverId: DRIVER_ID, via: "key", name: "管理密碼" };
@@ -320,12 +399,12 @@ async function getAuth(req, env) {
   return null;
 }
 const audit = (store, entry) => store.audit({ at: new Date().toISOString(), ...entry }).catch(() => {});
-const htmlMsg = (title, body, s = 200) => new Response(
-  `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body style="font-family:sans-serif;padding:24px;line-height:1.7"><h2>${title}</h2>${body}<p><a href="/admin">回後台</a></p></body></html>`,
-  { status: s, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 const escHtml = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const htmlMsg = (title, body, s = 200, back = "/admin") => new Response(
+  `<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escHtml(title)}</title></head><body style="font-family:sans-serif;padding:24px;line-height:1.7"><h2>${escHtml(title)}</h2>${body}${back ? `<p><a href="${back}">回後台</a></p>` : ""}</body></html>`,
+  { status: s, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 
-async function handleLogin(req, env, url, store) {
+async function handleLogin(req, env, url, platform) {
   if (url.pathname === "/admin/whoami") {
     const a = await getAuth(req, env);
     return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? (a.via || "line") : "", lineLogin: lineLoginOn(env), keyLogin: keyLoginOn(env) });
@@ -353,15 +432,15 @@ async function handleLogin(req, env, url, store) {
     });
     const vj = vr.ok ? await vr.json() : {};
     if (!vj.sub) return htmlMsg("登入失敗", "<p>登入資料驗證失敗，請重新登入。</p>", 400);
-    const r = await roleFor(env, store, vj.sub);
+    const r = await roleFor(env, platform, vj.sub);
     if (!r) {
-      await audit(store, { action: "login_denied", actor: vj.sub });
+      await audit(platform, { action: "login_denied", actor: vj.sub });
       return htmlMsg("此 LINE 帳號沒有後台權限", `<p>請把下面這串代碼交給管理者開通：</p><p><code style="font-size:18px">${escHtml(vj.sub)}</code></p>`, 403);
     }
     const token = randToken(32);
     const sess = { sub: vj.sub, name: String(vj.name || "").slice(0, 50), role: r.role, driverId: r.driverId, exp: Date.now() + SESSION_TTL * 1000 };
     await env.BOOKINGS.put("session:" + await sha256hex(token), JSON.stringify(sess), { expirationTtl: SESSION_TTL });
-    await audit(store, { action: "login", actor: vj.sub, role: r.role, driverId: r.driverId });
+    await audit(platform, { action: "login", actor: vj.sub, role: r.role, driverId: r.driverId });
     const h = new Headers({ Location: "/admin", "Cache-Control": "no-store" });
     h.append("Set-Cookie", setCookie("fs", token, SESSION_TTL));
     h.append("Set-Cookie", setCookie("fl", "", 0, "Lax"));
@@ -375,31 +454,32 @@ async function handleLogin(req, env, url, store) {
   return null;
 }
 
-async function pushConfirm(env, rec, st) {
-  if (!env.LINE_TOKEN) return;
-  const plate = st.plate || "TEH-5858"; const brand = st.brand || "Felix Taxi";
+// ---------- LINE 推播（用該司機自己的 Messaging API token） ----------
+const CONFIRM_NOTE = brand => "本趟為預約載客，由 " + brand + " 合格計程車駕駛為您服務，車輛依規定投保相關保險 🛡️";
+async function pushConfirm(drv, rec) {
+  const token = drv.creds.messagingToken; if (!token) return;
+  const st = drv.settings, brand = st.brand || "司機";
+  const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
   const flex = { type: "flex", altText: brand + " 已確認接單 " + rec.datetime + " " + rec.type,
     contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
       { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
       { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
-      { type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
-        { type: "text", text: "車牌 " + plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" },
-        { type: "text", text: "白色 Corolla Cross 油電車", align: "center", color: "#555555", size: "sm" },
-      ]},
+      ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
+        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" }] : []),
+        ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
+      ]}] : []),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
-      { type: "text", text: "本預約符合汽車運輸業管理規則第 91 條，以預約方式載客，享有乘客險與第三責任險保障 🛡️\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。\n謝謝您的信任預約！🙏", wrap: true },
+      { type: "text", text: CONFIRM_NOTE(brand) + "\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。\n謝謝您的信任預約！🙏", wrap: true },
     ]}}};
   await fetch("https://api.line.me/v2/bot/message/push", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.LINE_TOKEN },
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify({ to: rec.userId, messages: [flex] }),
   }).catch(() => {});
 }
-async function pushText(env, userId, text) {
-  if (!env.LINE_TOKEN) return;
+async function pushText(drv, userId, text) {
+  const token = drv.creds.messagingToken; if (!token) return;
   await fetch("https://api.line.me/v2/bot/message/push", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + env.LINE_TOKEN },
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify({ to: userId, messages: [{ type: "text", text }] }),
   }).catch(() => {});
 }
@@ -414,7 +494,6 @@ function endPin(b){if(b.type==="長程接送")return b.pinDest||b.pin;
 const going=b.dir==="送機"||b.dir==="送站";return going?PLACE[b.type]:b.pin;}
 function startPin(b){if(b.type==="長程接送")return b.pin;
 const going=b.dir==="送機"||b.dir==="送站";return going?b.pin:PLACE[b.type];}
-// 預設值（唯讀）。實際計算一律傳入每個請求自己的 cfg
 const DEFAULTS=Object.freeze({speed:35,buffer:15,travelSpeed:30,travelBuffer:10,travelDefault:30,airportMin:60,hsrMin:40,longMin:90,days:7,start:"05:30",end:"21:00"});
 function tripMin(b,cfg){const d=distKm(startPin(b),endPin(b));
 return d==null?(b.type==="機場接送"?cfg.airportMin:b.type==="高鐵接送"?cfg.hsrMin:cfg.longMin):Math.ceil(d/cfg.speed*60)+cfg.buffer;}
@@ -423,188 +502,306 @@ const gap=(new Date(b.datetime.replace(" ","T"))-new Date(a.datetime.replace(" "
 const d=distKm(endPin(a),startPin(b));
 const travel=d==null?cfg.travelDefault:Math.ceil(d/cfg.travelSpeed*60)+cfg.travelBuffer;
 return gap<tripMin(a,cfg)+travel;}
+
+// ---------- 客人表單頁（每位司機一份設定，同一套程式） ----------
+function renderForm(drv) {
+  const liff = /^\d+-[A-Za-z0-9]+$/.test(drv.creds.liffId || "") ? drv.creds.liffId : "";
+  const brand = drv.settings.brand || "預約接送", headline = drv.settings.headline || brand;
+  const html = PAGE
+    .replace('const API="__API_URL__";', "const API=" + JSON.stringify("/d/" + drv.id) + ";")
+    .replace('const LIFF_ID = "__LIFF_ID__";', "const LIFF_ID = " + JSON.stringify(liff) + ";")
+    .split("__BRAND__").join(escHtml(brand))
+    .split("__HEADLINE__").join(escHtml(headline));
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
+}
+
+// ---------- 客人 API ----------
+async function handleCustomer(req, env, ctx, drv, sub) {
+  const store = drv.store;
+  const user = await verify(req, drv.creds.loginChannelId);
+  if (!user) return json({ error: "unauthorized" }, 401);
+  const brand = drv.settings.brand || "司機";
+  if (req.method === "POST" && sub === "/bookings") {
+    if (drv.status !== "active") return json({ error: "suspended", message: "目前暫停接受線上預約 🙏 請直接留言聯絡司機。" }, 403);
+    const b = await req.json().catch(() => null);
+    if (!b || typeof b !== "object") return json({ error: "missing fields" }, 400);
+    const str = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
+    const bad = message => json({ error: "bad_input", message }, 400);
+    const type = str(b.type, 20), dir = str(b.dir, 10), datetime = str(b.datetime, 16), address = str(b.address, 200), phone = str(b.phone, 20);
+    if (!type || !datetime || !address || !phone) return json({ error: "missing fields" }, 400);
+    if (!TYPES[type] || !TYPES[type].includes(dir)) return bad("預約類型不正確，請重新整理頁面後再試 🙏");
+    const addressLabel = str(b.addressLabel, 20);
+    if (addressLabel && !ADDR_LABELS.includes(addressLabel)) return bad("地址欄位不正確，請重新整理頁面後再試 🙏");
+    if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(datetime)) return bad("日期時間格式不正確 🙏");
+    if (!/^[0-9+\-() ]{9,20}$/.test(phone) || phone.replace(/\D/g, "").length < 9) return bad("電話格式不正確，請再確認一次 🙏");
+    const pin = normPin(b.pin), pinDest = normPin(b.pinDest);
+    if ((b.pin && !pin) || (b.pinDest && !pinDest)) return bad("地圖位置不正確，請重新點選地圖 🙏");
+    const cm = await store.getMeta(user.userId);
+    if (cm.blacklisted) return json({ error: "blocked", message: "很抱歉，目前無法接受您的預約 🙏 如有疑問歡迎留言詢問。" }, 403);
+    if (cm.frozenUntil && new Date(cm.frozenUntil) > new Date())
+      return json({ error: "frozen", message: "很抱歉，因取消次數較多，您的預約功能暫時凍結至 " + cm.frozenUntil.slice(0,10) + " 🙏 之後歡迎再預約。" }, 403);
+    const cfg = { ...DEFAULTS, ...drv.rawSettings };
+    const dt = new Date(datetime.replace(" ", "T") + ":00+08:00");
+    const hm = datetime.slice(11, 16);
+    if (isNaN(dt) || dt.getTime() < Date.now() - 600000 || dt.getTime() > Date.now() + cfg.days * 86400000 + 86400000 || hm < cfg.start || hm > cfg.end)
+      return json({ error: "out_of_range", message: "預約只開放 " + cfg.days + " 天內、每天 " + cfg.start + "–" + cfg.end + " 的時段 🙏 請改選時間。" }, 400);
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    const rec = { id, userId: user.userId, name: user.name, status: "pending", createdAt: new Date().toISOString(),
+      type, dir, datetime, address, addressLabel, dest: str(b.dest, 200), pin, pinDest,
+      people: Math.min(4, Math.max(0, Math.floor(Number(b.people)) || 0)), bags: Math.min(4, Math.max(0, Math.floor(Number(b.bags)) || 0)),
+      phone };
+    const c = await store.bookingContext(user.userId, datetime);
+    for (const o of c.active) {
+      const clash = o.datetime <= rec.datetime ? conflictBetween(o, rec, cfg) : conflictBetween(rec, o, cfg);
+      if (clash) return json({ error: "conflict", message: "很抱歉，該時段與既有預約衝突，司機來不及接送 🙏 請改選其他時間，或直接留言詢問。" }, 409);
+    }
+    const LIMIT = TIER_LIMIT[tierOf(cfg)];
+    const limitMsg = () => json({ error: "customer_limit", message: "熟客名額已滿，請直接留言聯絡司機 🙏" }, 403);
+    if (!c.known && c.customerCount >= LIMIT) return limitMsg();
+    const added = await store.addBooking(rec, LIMIT);
+    if (!added.ok) return limitMsg();
+    const pushLater = (async () => { await new Promise(r => setTimeout(r, 3000));
+      await pushText(drv, user.userId, "您好，已收到您的預約資訊 🚕✨\n" + brand + " 會盡快確認，確認後會再通知您，謝謝您！🙏"); })();
+    if (ctx && ctx.waitUntil) ctx.waitUntil(pushLater);
+    return json({ ok: true, id });
+  }
+  if (req.method === "GET" && sub === "/bookings") return json({ bookings: await store.listUserBookings(user.userId) });
+  const m = sub.match(/^\/bookings\/([\w-]+)\/cancel$/);
+  if (req.method === "POST" && m) {
+    const rec = await store.getBooking(m[1]);
+    if (!rec) return json({ error: "not found" }, 404);
+    if (rec.userId !== user.userId) return json({ error: "forbidden" }, 403);
+    const tripAt = new Date(rec.datetime.replace(" ", "T") + ":00+08:00").getTime();
+    if (rec.status !== "cancelled" && tripAt - Date.now() < 30*60000)
+      return json({ error: "too_late", message: "距離預約時間不到 30 分鐘，系統無法取消 🙏 請直接致電司機（LINE 通話）人工取消；未致電直接爽約，將凍結您的預約權利。" }, 403);
+    const wasCancelled = rec.status === "cancelled";
+    rec.status = "cancelled";
+    rec.cancelledAt = new Date().toISOString();
+    await store.updateBooking(rec);
+    if (!wasCancelled) {
+      const cur = await store.getMeta(user.userId);
+      cur.cancelStreak = (cur.cancelStreak || 0) + 1;
+      if (cur.cancelStreak >= 3) {
+        cur.frozenUntil = new Date(Date.now() + 14*86400000).toISOString();
+        cur.cancelStreak = 0;
+        await pushText(drv, user.userId, "您好，因取消次數已達 3 次，預約功能暫時凍結 14 天（至 " + cur.frozenUntil.slice(0,10) + "）🙏 之後歡迎再預約，謝謝您的理解。");
+      }
+      await store.putMeta(user.userId, cur);
+    }
+    return json({ ok: true });
+  }
+  return json({ error: "not found" }, 404);
+}
+
+// ---------- 管理者後台 API（只有管理者） ----------
+async function handlePlatformAdmin(req, env, url, auth, platform) {
+  const p = url.pathname;
+  if (!p.startsWith("/admin/drivers")) return null;
+  if (auth.role !== "admin") return ajson({ error: "forbidden" }, 403);
+  if (!env.DB) return ajson({ error: "no_d1", message: "多司機需要 D1" }, 400);
+  const DB = env.DB, now = new Date().toISOString();
+  // 司機清單：只有狀態、等級、名額用量與筆數，不含客人資料
+  if (p === "/admin/drivers" && req.method === "GET") {
+    const { results } = await DB.prepare(`SELECT d.id, d.status, d.created_at, s.data AS settings, x.hints,
+      (SELECT COUNT(*) FROM customers c WHERE c.driver_id=d.id) AS customers,
+      (SELECT COUNT(*) FROM bookings b WHERE b.driver_id=d.id) AS bookings,
+      (SELECT COUNT(*) FROM bookings b WHERE b.driver_id=d.id AND b.status IN ('pending','confirmed')) AS active,
+      (SELECT COUNT(*) FROM driver_accounts a WHERE a.driver_id=d.id) AS accounts
+      FROM drivers d LEFT JOIN driver_settings s ON s.driver_id=d.id LEFT JOIN driver_secrets x ON x.driver_id=d.id ORDER BY d.created_at`).all();
+    const drivers = results.map(r => { const st = r.settings ? JSON.parse(r.settings) : {}; const tier = tierOf(st);
+      return { id: r.id, status: r.status, createdAt: r.created_at, brand: st.brand || (r.id === DRIVER_ID ? FELIX_FALLBACK.settings.brand : ""), tier, limit: TIER_LIMIT[tier],
+        customers: r.customers, bookings: r.bookings, active: r.active, accounts: r.accounts, line: r.hints ? JSON.parse(r.hints) : {}, formUrl: url.origin + "/d/" + r.id + "/" }; });
+    return ajson({ drivers, secretsKey: !!env.SECRETS_KEY, dataMode: dataMode(env) });
+  }
+  // 新增司機
+  if (p === "/admin/drivers" && req.method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const id = String(body.id || "").trim().toLowerCase();
+    if (!DRIVER_ID_RE.test(id)) return ajson({ error: "bad_id", message: "司機代號只能用小寫英文、數字、減號，2～32 字" }, 400);
+    if (await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "exists", message: "這個代號已經有人用了" }, 409);
+    const brand = String(body.brand || "").trim().slice(0, 50);
+    await DB.batch([
+      DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
+      DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand }), now),
+    ]);
+    await audit(platform, { action: "driver_create", actor: auth.sub, driverId: id });
+    return ajson({ ok: true, id });
+  }
+  const m = p.match(/^\/admin\/drivers\/([a-z0-9-]+)\/(status|tier|line|accounts)$/);
+  if (!m || req.method !== "POST") return ajson({ error: "not found" }, 404);
+  const id = m[1];
+  if (!await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "not found" }, 404);
+  const body = await req.json().catch(() => ({}));
+  if (m[2] === "status") {
+    if (!["active", "suspended", "pending"].includes(body.status)) return ajson({ error: "bad status" }, 400);
+    await DB.prepare("UPDATE drivers SET status=? WHERE id=?").bind(body.status, id).run();
+    await audit(platform, { action: "driver_status", actor: auth.sub, driverId: id, to: body.status });
+    return ajson({ ok: true });
+  }
+  if (m[2] === "tier") {
+    if (!TIER_LIMIT[body.tier]) return ajson({ error: "bad tier" }, 400);
+    const store = makeStore(env, id); const st = await store.getSettings(); const from = tierOf(st);
+    await store.putSettings({ ...st, tier: body.tier });
+    await audit(platform, { action: "set_tier", actor: auth.sub, driverId: id, from, to: body.tier });
+    return ajson({ ok: true });
+  }
+  if (m[2] === "line") {
+    if (!env.SECRETS_KEY) return ajson({ error: "no_key", message: "Worker 還沒設定 SECRETS_KEY" }, 400);
+    if (body.liffId && !/^\d+-[A-Za-z0-9]+$/.test(String(body.liffId).trim())) return ajson({ error: "bad_liff", message: "LIFF ID 格式不正確" }, 400);
+    if (body.loginChannelId && !/^\d{6,20}$/.test(String(body.loginChannelId).trim())) return ajson({ error: "bad_channel", message: "Channel ID 應為數字" }, 400);
+    const hints = await putSecrets(env, id, body);
+    await audit(platform, { action: "driver_line_update", actor: auth.sub, driverId: id, fields: SECRET_FIELDS.filter(f => typeof body[f] === "string" && body[f].trim()) });
+    return ajson({ ok: true, line: hints }); // 永不回傳明文
+  }
+  if (m[2] === "accounts") {
+    const uid = String(body.lineUserId || "").trim();
+    if (!/^U[0-9a-f]{32}$/.test(uid)) return ajson({ error: "bad_user", message: "LINE userId 格式不正確（U 開頭 33 碼）" }, 400);
+    if (body.remove) await DB.prepare("DELETE FROM driver_accounts WHERE line_user_id=? AND driver_id=?").bind(uid, id).run();
+    else await DB.prepare("INSERT OR REPLACE INTO driver_accounts (line_user_id,driver_id,created_at) VALUES (?,?,?)").bind(uid, id, now).run();
+    await audit(platform, { action: body.remove ? "driver_account_remove" : "driver_account_add", actor: auth.sub, driverId: id, target: uid });
+    return ajson({ ok: true });
+  }
+}
+
+// ---------- 司機後台 API（司機看自己的；管理者帶 ?driver= 查看，會留紀錄） ----------
+async function handleDriverAdmin(req, env, url, auth, platform) {
+  let driverId = auth.driverId;
+  if (auth.role === "admin") {
+    driverId = url.searchParams.get("driver") || "";
+    if (!driverId) return ajson({ error: "pick_driver", message: "請先選擇司機" }, 400);
+  }
+  const drv = await loadDriver(env, driverId);
+  if (!drv) return ajson({ error: "not found", message: "找不到這位司機，或目前資料模式不支援" }, 404);
+  const store = drv.store;
+  const asAdmin = auth.role === "admin";
+  const logAdmin = (action, extra = {}) => asAdmin ? audit(platform, { action, actor: auth.sub, driverId, ...extra }) : null;
+  const p = url.pathname;
+  const cm = p.match(/^\/admin\/customers\/([\w-]+)$/);
+  if (req.method === "POST" && cm) {
+    const body = await req.json().catch(() => ({}));
+    const cur = await store.getMeta(cm[1]);
+    if (body.callName !== undefined) cur.callName = String(body.callName||"").slice(0,50);
+    if (body.note !== undefined) cur.note = String(body.note||"").slice(0,500);
+    if (body.blacklisted !== undefined) cur.blacklisted = !!body.blacklisted;
+    if (body.noShowDelta) cur.noShow = Math.max(0, (cur.noShow||0) + (Number(body.noShowDelta)||0));
+    if (body.frozenDays !== undefined) { const fd = Number(body.frozenDays)||0; cur.frozenUntil = fd > 0 ? new Date(Date.now() + Math.min(fd,365)*86400000).toISOString() : ""; }
+    if (body.resetCancelStreak) cur.cancelStreak = 0;
+    await store.putMeta(cm[1], cur);
+    await logAdmin("admin_edit_customer", { target: cm[1] });
+    return ajson({ ok: true });
+  }
+  const am = p.match(/^\/admin\/bookings\/([\w-]+)\/status$/);
+  if (req.method === "POST" && am) {
+    const body = await req.json().catch(() => ({}));
+    if (!["pending","confirmed","completed","cancelled","noshow"].includes(body.status)) return ajson({ error: "bad status" }, 400);
+    const rec = await store.getBooking(am[1]);
+    if (!rec) return ajson({ error: "not found" }, 404);
+    const prevStatus = rec.status; rec.status = body.status;
+    if (body.status === "noshow" && prevStatus !== "noshow") {
+      const cur = await store.getMeta(rec.userId); cur.noShow = (cur.noShow||0) + 1;
+      await store.putMeta(rec.userId, cur);
+    }
+    await store.updateBooking(rec);
+    if (body.status === "confirmed") await pushConfirm(drv, rec);
+    if (body.status === "cancelled") await pushText(drv, rec.userId, "您好，很抱歉，這筆預約（" + rec.datetime + " " + rec.type + "）因時間無法配合已取消 🙏 有其他時間需求歡迎再預約。");
+    await logAdmin("admin_set_booking_status", { target: rec.id, to: body.status });
+    return ajson({ ok: true });
+  }
+  const settings = drv.rawSettings;
+  if (req.method === "POST" && p === "/admin/tier") {
+    if (!asAdmin) return ajson({ error: "forbidden" }, 403);
+    const body = await req.json().catch(() => ({}));
+    if (!TIER_LIMIT[body.tier]) return ajson({ error: "bad tier" }, 400);
+    const before = tierOf(settings);
+    await store.putSettings({ ...settings, tier: body.tier });
+    await audit(platform, { action: "set_tier", actor: auth.sub, driverId, from: before, to: body.tier });
+    return ajson({ ok: true });
+  }
+  if (req.method === "POST" && p === "/admin/settings") {
+    const body = await req.json().catch(() => ({}));
+    const tier = tierOf(settings);
+    if (body.reset) { await store.putSettings({ tier }); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
+    const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
+    const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
+    const next = { ...settings };
+    for (const f of ["brand","fleet","phone1","phone2","driverNo","plate","carModel","carColor","headline"]) if (f in body) next[f] = clean(body[f]);
+    const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
+    for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
+    for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
+    next.tier = tier;
+    await store.putSettings(next);
+    await logAdmin("admin_edit_settings");
+    return ajson({ ok: true });
+  }
+  if (req.method !== "GET" || p !== "/admin/data") return ajson({ error: "not found" }, 404);
+  const [bookings, meta] = await Promise.all([store.listBookings(), store.getAllMeta()]);
+  const customers = {};
+  for (const b of bookings) {
+    const c = customers[b.userId] || (customers[b.userId] = { userId: b.userId, name: b.name, phone: b.phone, count: 0, cancelled: 0, last: "" });
+    c.count++; if (b.status === "cancelled") c.cancelled++;
+    if (b.phone && !(c.phones=c.phones||[]).includes(b.phone)) c.phones.unshift(b.phone);
+    if (b.phone) c.phone = b.phone; if (b.name) c.name = b.name;
+    if (b.datetime > c.last) c.last = b.datetime;
+  }
+  for (const c of Object.values(customers)) { const m = meta[c.userId] || {}; c.callName = m.callName || ""; c.note = m.note || ""; c.blacklisted = !!m.blacklisted; c.noShow = m.noShow || 0; c.cancelStreak = m.cancelStreak || 0; c.frozenUntil = (m.frozenUntil && new Date(m.frozenUntil) > new Date()) ? m.frozenUntil : ""; c.phones=(c.phones||[]).slice(0,2); }
+  await logAdmin("admin_view_driver_data");
+  // 畫面顯示用的設定：Felix 舊預設值只用來顯示，存檔仍以 D1 為準
+  return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, tier: tierOf(settings) },
+    driver: { id: drv.id, status: drv.status, formUrl: url.origin + "/d/" + drv.id + "/" },
+    me: { role: auth.role, name: auth.name || "", via: auth.via || "line" }, dataMode: store.mode, d1Bound: !!env.DB });
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     const url = new URL(req.url);
-    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html"))
-      return new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
-    if (req.method === "GET" && url.pathname === "/admin")
+    const p = url.pathname;
+    // 舊網址導向 Felix 的新網址
+    if (req.method === "GET" && (p === "/" || p === "/index.html")) return new Response(null, { status: 302, headers: { Location: "/d/" + DRIVER_ID + "/" + url.search, "Cache-Control": "no-store" } });
+    if (req.method === "GET" && p === "/admin")
       return new Response(ADMIN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" } });
-    if (url.pathname === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/png",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});
-    if (url.pathname === "/admin/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
-    if (url.pathname === "/admin/sw.js") return new Response("self.addEventListener('fetch',e=>{})",{headers:{"Content-Type":"text/javascript"}});
-    const store = makeStore(env);
-    if (url.pathname.startsWith("/admin")) {
-      // 寫入類請求只接受同網域（擋跨站送出）
+    if (p === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/png",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});
+    if (p === "/admin/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
+    if (p === "/admin/sw.js") return new Response("self.addEventListener('fetch',e=>{})",{headers:{"Content-Type":"text/javascript"}});
+    const platform = makeStore(env, DRIVER_ID); // 平台層（登入、操作紀錄、帳號對應）
+
+    if (p.startsWith("/admin")) {
       if (req.method === "POST") { const o = req.headers.get("Origin"); if (o && o !== url.origin) return ajson({ error: "bad origin" }, 403); }
-      const lr = await handleLogin(req, env, url, store);
+      const lr = await handleLogin(req, env, url, platform);
       if (lr) return lr;
       const auth = await getAuth(req, env);
       if (!auth) return ajson({ error: "unauthorized" }, 401);
-      // 單人版只有 felix 一位司機；多司機版改為依 auth.driverId 篩資料
-      if (auth.driverId !== DRIVER_ID) return ajson({ error: "forbidden" }, 403);
-      // ---- D1 搬遷（管理者） ----
-      if (url.pathname === "/admin/migrate" || url.pathname === "/admin/migrate/verify") {
+      // ---- D1 搬遷（管理者，只搬 felix 的舊 KV 資料） ----
+      if (p === "/admin/migrate" || p === "/admin/migrate/verify") {
         if (auth.role !== "admin") return ajson({ error: "forbidden" }, 403);
         if (!env.DB) return ajson({ error: "no_d1", message: "Worker 還沒綁定 D1（binding 名稱 DB）" }, 400);
-        if (url.pathname === "/admin/migrate" && req.method === "POST") {
+        if (p === "/admin/migrate" && req.method === "POST") {
           const body = await req.json().catch(() => ({}));
           const cursor = Math.max(0, Math.floor(Number(body.cursor) || 0));
           const r = await migrateStep(env, cursor);
-          if (cursor === 0 || r.done) await audit(store, { action: r.done ? "migrate_done" : "migrate_start", actor: auth.sub, driverId: DRIVER_ID, total: r.total });
+          if (cursor === 0 || r.done) await audit(platform, { action: r.done ? "migrate_done" : "migrate_start", actor: auth.sub, driverId: DRIVER_ID, total: r.total });
           return ajson(r);
         }
-        if (url.pathname === "/admin/migrate/verify" && req.method === "GET") return ajson({ mode: store.mode, ...(await verifyMigration(env)) });
+        if (p === "/admin/migrate/verify" && req.method === "GET") return ajson({ mode: platform.mode, ...(await verifyMigration(env)) });
         return ajson({ error: "not found" }, 404);
       }
-      const cm = url.pathname.match(/^\/admin\/customers\/([\w-]+)$/);
-      if (req.method === "POST" && cm) {
-        const body = await req.json().catch(() => ({}));
-        const cur = await store.getMeta(cm[1]);
-        if (body.callName !== undefined) cur.callName = String(body.callName||"").slice(0,50);
-        if (body.note !== undefined) cur.note = String(body.note||"").slice(0,500);
-        if (body.blacklisted !== undefined) cur.blacklisted = !!body.blacklisted;
-        if (body.noShowDelta) cur.noShow = Math.max(0, (cur.noShow||0) + (Number(body.noShowDelta)||0));
-        if (body.frozenDays !== undefined) { const fd = Number(body.frozenDays)||0; cur.frozenUntil = fd > 0 ? new Date(Date.now() + Math.min(fd,365)*86400000).toISOString() : ""; }
-        if (body.resetCancelStreak) cur.cancelStreak = 0;
-        await store.putMeta(cm[1], cur);
-        return ajson({ ok: true });
-      }
-      const am = url.pathname.match(/^\/admin\/bookings\/([\w-]+)\/status$/);
-      if (req.method === "POST" && am) {
-        const body = await req.json().catch(() => ({}));
-        if (!["pending","confirmed","completed","cancelled","noshow"].includes(body.status)) return ajson({ error: "bad status" }, 400);
-        const rec = await store.getBooking(am[1]);
-        if (!rec) return ajson({ error: "not found" }, 404);
-        const prevStatus = rec.status; rec.status = body.status;
-        if (body.status === "noshow" && prevStatus !== "noshow") {
-          const cur = await store.getMeta(rec.userId); cur.noShow = (cur.noShow||0) + 1;
-          await store.putMeta(rec.userId, cur);
-        }
-        await store.updateBooking(rec);
-        if (body.status === "confirmed") await pushConfirm(env, rec, await store.getSettings());
-        if (body.status === "cancelled") await pushText(env, rec.userId, "您好，很抱歉，這筆預約（" + rec.datetime + " " + rec.type + "）因時間無法配合已取消 🙏 有其他時間需求歡迎再預約。");
-        return ajson({ ok: true });
-      }
-      const settings = await store.getSettings();
-      // 等級只有管理者（LINE 登入且列為管理者）能改
-      if (req.method === "POST" && url.pathname === "/admin/tier") {
-        if (auth.role !== "admin") return ajson({ error: "forbidden" }, 403);
-        const body = await req.json().catch(() => ({}));
-        if (!TIER_LIMIT[body.tier]) return ajson({ error: "bad tier" }, 400);
-        const before = tierOf(settings);
-        await store.putSettings({ ...settings, tier: body.tier });
-        await audit(store, { action: "set_tier", actor: auth.sub, driverId: auth.driverId, from: before, to: body.tier });
-        return ajson({ ok: true });
-      }
-      if (req.method === "POST" && url.pathname === "/admin/settings") {
-        const body = await req.json().catch(() => ({}));
-        const tier = tierOf(settings);
-        // 重製：清掉司機設定，但保留管理者設定的等級
-        if (body.reset) { await store.putSettings({ tier }); return ajson({ ok: true, reset: true }); }
-        const clean = v => String(v == null ? "" : v).slice(0, 50);
-        const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
-        const next = { ...settings };
-        for (const f of ["brand","fleet","phone1","phone2","driverNo","plate"]) if (f in body) next[f] = clean(body[f]);
-        const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
-        for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
-        for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
-        next.tier = tier; // 司機送來的 tier 一律忽略
-        await store.putSettings(next);
-        return ajson({ ok: true });
-      }
-      if (req.method !== "GET") return ajson({ error: "not found" }, 404);
-      // 列表：只有這裡需要讀全部訂單
-      const [bookings, meta] = await Promise.all([store.listBookings(), store.getAllMeta()]);
-      const customers = {};
-      for (const b of bookings) {
-        const c = customers[b.userId] || (customers[b.userId] = { userId: b.userId, name: b.name, phone: b.phone, count: 0, cancelled: 0, last: "" });
-        c.count++; if (b.status === "cancelled") c.cancelled++;
-        if (b.phone && !(c.phones=c.phones||[]).includes(b.phone)) c.phones.unshift(b.phone);
-        if (b.phone) c.phone = b.phone; if (b.name) c.name = b.name;
-        if (b.datetime > c.last) c.last = b.datetime;
-      }
-      for (const c of Object.values(customers)) { const m = meta[c.userId] || {}; c.callName = m.callName || ""; c.note = m.note || ""; c.blacklisted = !!m.blacklisted; c.noShow = m.noShow || 0; c.cancelStreak = m.cancelStreak || 0; c.frozenUntil = (m.frozenUntil && new Date(m.frozenUntil) > new Date()) ? m.frozenUntil : ""; c.phones=(c.phones||[]).slice(0,2); }
-      return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...settings, tier: tierOf(settings) }, me: { role: auth.role, name: auth.name || "", via: auth.via || "line" }, dataMode: store.mode, d1Bound: !!env.DB });
-    }
-    const user = await verify(req);
-    if (!user) return json({ error: "unauthorized" }, 401);
-
-    if (req.method === "POST" && url.pathname === "/bookings") {
-      const b = await req.json().catch(() => null);
-      if (!b || typeof b !== "object") return json({ error: "missing fields" }, 400);
-      const str = (v, n) => typeof v === "string" ? v.trim().slice(0, n) : "";
-      const bad = message => json({ error: "bad_input", message }, 400);
-      const type = str(b.type, 20), dir = str(b.dir, 10), datetime = str(b.datetime, 16), address = str(b.address, 200), phone = str(b.phone, 20);
-      if (!type || !datetime || !address || !phone) return json({ error: "missing fields" }, 400);
-      if (!TYPES[type] || !TYPES[type].includes(dir)) return bad("預約類型不正確，請重新整理頁面後再試 🙏");
-      const addressLabel = str(b.addressLabel, 20);
-      if (addressLabel && !ADDR_LABELS.includes(addressLabel)) return bad("地址欄位不正確，請重新整理頁面後再試 🙏");
-      if (!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(datetime)) return bad("日期時間格式不正確 🙏");
-      if (!/^[0-9+\-() ]{9,20}$/.test(phone) || phone.replace(/\D/g, "").length < 9) return bad("電話格式不正確，請再確認一次 🙏");
-      const pin = normPin(b.pin), pinDest = normPin(b.pinDest);
-      if ((b.pin && !pin) || (b.pinDest && !pinDest)) return bad("地圖位置不正確，請重新點選地圖 🙏");
-      const cm = await store.getMeta(user.userId);
-      if (cm.blacklisted)
-        return json({ error: "blocked", message: "很抱歉，目前無法接受您的預約 🙏 如有疑問歡迎留言詢問。" }, 403);
-      if (cm.frozenUntil && new Date(cm.frozenUntil) > new Date())
-        return json({ error: "frozen", message: "很抱歉，因取消次數較多，您的預約功能暫時凍結至 " + cm.frozenUntil.slice(0,10) + " 🙏 之後歡迎再預約。" }, 403);
-      const cfg = { ...DEFAULTS, ...(await store.getSettings()) };
-      const dt = new Date(datetime.replace(" ", "T") + ":00+08:00");
-      const hm = datetime.slice(11, 16);
-      if (isNaN(dt) || dt.getTime() < Date.now() - 600000 || dt.getTime() > Date.now() + cfg.days * 86400000 + 86400000 || hm < cfg.start || hm > cfg.end)
-        return json({ error: "out_of_range", message: "預約只開放 " + cfg.days + " 天內、每天 " + cfg.start + "–" + cfg.end + " 的時段 🙏 請改選時間。" }, 400);
-      const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      const rec = { id, userId: user.userId, name: user.name, status: "pending", createdAt: new Date().toISOString(),
-        type, dir, datetime, address, addressLabel, dest: str(b.dest, 200), pin, pinDest,
-        people: Math.min(4, Math.max(0, Math.floor(Number(b.people)) || 0)), bags: Math.min(4, Math.max(0, Math.floor(Number(b.bags)) || 0)),
-        phone };
-      const ctxData = await store.bookingContext(user.userId, datetime);
-      for (const o of ctxData.active) {
-        const clash = o.datetime <= rec.datetime ? conflictBetween(o, rec, cfg) : conflictBetween(rec, o, cfg);
-        if (clash) return json({ error: "conflict", message: "很抱歉，該時段與既有預約衝突，Felix 來不及接送 🙏 請改選其他時間，或直接留言詢問。" }, 409);
-      }
-      const LIMIT = TIER_LIMIT[tierOf(cfg)];
-      const limitMsg = () => json({ error: "customer_limit", message: "熟客名額已滿，請直接留言聯絡司機 🙏" }, 403);
-      if (!ctxData.known && ctxData.customerCount >= LIMIT) return limitMsg();
-      const added = await store.addBooking(rec, LIMIT);
-      if (!added.ok) return limitMsg();
-      const pushLater = (async()=>{ await new Promise(r=>setTimeout(r,3000));
-        await pushText(env, user.userId, "您好，已收到您的預約資訊 🚕✨\nFelix 會盡快確認，確認後會再通知您，謝謝您！🙏"); })();
-      if (ctx && ctx.waitUntil) ctx.waitUntil(pushLater);
-      return json({ ok: true, id });
+      const pr = await handlePlatformAdmin(req, env, url, auth, platform);
+      if (pr) return pr;
+      return handleDriverAdmin(req, env, url, auth, platform);
     }
 
-    if (req.method === "GET" && url.pathname === "/bookings") {
-      return json({ bookings: await store.listUserBookings(user.userId) });
+    // ---- 客人：/d/<driverId>/…；舊的 /bookings… 視為 felix ----
+    let driverId = DRIVER_ID, sub = p;
+    const dm = p.match(/^\/d\/([^/]+)(\/.*)?$/);
+    if (dm) { driverId = dm[1]; sub = dm[2] || ""; }
+    else if (!p.startsWith("/bookings")) return json({ error: "not found" }, 404);
+    if (dm && req.method === "GET" && sub === "") return new Response(null, { status: 301, headers: { Location: "/d/" + driverId + "/" } });
+    const drv = await loadDriver(env, driverId);
+    if (!drv) return dm && req.method === "GET" && sub === "/" ? htmlMsg("找不到這個預約頁", "<p>網址可能打錯了，請向司機確認。</p>", 404, "") : json({ error: "not found" }, 404);
+    if (req.method === "GET" && sub === "/") {
+      if (drv.status !== "active") return htmlMsg(drv.settings.brand || "預約接送", "<p>目前暫停接受線上預約，請直接留言聯絡司機 🙏</p>", 200, "");
+      return renderForm(drv);
     }
-
-    const m = url.pathname.match(/^\/bookings\/([\w-]+)\/cancel$/);
-    if (req.method === "POST" && m) {
-      const rec = await store.getBooking(m[1]);
-      if (!rec) return json({ error: "not found" }, 404);
-      if (rec.userId !== user.userId) return json({ error: "forbidden" }, 403);
-      const tripAt = new Date(rec.datetime.replace(" ", "T") + ":00+08:00").getTime();
-      if (rec.status !== "cancelled" && tripAt - Date.now() < 30*60000)
-        return json({ error: "too_late", message: "距離預約時間不到 30 分鐘，系統無法取消 🙏 請直接致電司機（LINE 通話）人工取消；未致電直接爽約，將凍結您的預約權利。" }, 403);
-      const wasCancelled = rec.status === "cancelled";
-      rec.status = "cancelled";
-      rec.cancelledAt = new Date().toISOString();
-      await store.updateBooking(rec);
-      if (!wasCancelled) {
-        const cur = await store.getMeta(user.userId);
-        cur.cancelStreak = (cur.cancelStreak || 0) + 1;
-        if (cur.cancelStreak >= 3) {
-          cur.frozenUntil = new Date(Date.now() + 14*86400000).toISOString();
-          cur.cancelStreak = 0;
-          await pushText(env, user.userId, "您好，因取消次數已達 3 次，預約功能暫時凍結 14 天（至 " + cur.frozenUntil.slice(0,10) + "）🙏 之後歡迎再預約，謝謝您的理解。");
-        }
-        await store.putMeta(user.userId, cur);
-      }
-      return json({ ok: true });
-    }
-
-    return json({ error: "not found" }, 404);
+    return handleCustomer(req, env, ctx, drv, sub);
   },
 };

@@ -38,14 +38,14 @@ let rec = JSON.parse(await env.BOOKINGS.get("booking:"+j.id));
 ok(rec.status==="pending" && rec.userId==="Ucust1" && rec.pin==="24.161235,120.645679", "server fields + pin normalized: "+rec.pin);
 r = await book({...base, datetime: tw(1,"10:30")}, "Ucust2"); ok(r.status===409, "conflict 30min later detected");
 // 2 conflict uses driver settings: speed 80, buffer 0 -> short trip; set via settings API using key
-r = await call("/admin/settings",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({speed:"80"})});
+r = await call("/admin/settings?driver=felix",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({speed:"80"})});
 ok(r.status===200, "settings save via key");
 let st = JSON.parse(await env.BOOKINGS.get("driver-settings")); ok(st.speed===80 && st.tier==="Lite" && st.buffer===undefined, "partial save merges, tier Lite default: "+JSON.stringify(st));
 // trip ~ 13km: default speed35 -> 23+15=38 + travel. with speed 80 -> 10+15=25.
 // 3 tier: key cannot set; driver body tier ignored
-r = await call("/admin/settings",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({tier:"Pro"})});
+r = await call("/admin/settings?driver=felix",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({tier:"Pro"})});
 st = JSON.parse(await env.BOOKINGS.get("driver-settings")); ok(st.tier==="Lite", "driver cannot set tier via settings");
-r = await call("/admin/tier",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({tier:"Pro"})});
+r = await call("/admin/tier?driver=felix",{method:"POST",headers:{"x-admin-key":"secret","Content-Type":"application/json"},body:JSON.stringify({tier:"Pro"})});
 ok(r.status===403, "key login cannot change tier");
 // 4 login flow
 globalThis.adminSub="Uadmin";
@@ -58,10 +58,10 @@ r = await call("/admin/callback?code=c&state="+state,{headers:{Cookie:fl}}); ok(
 const sc = r.headers.get("Set-Cookie"); const fs = sc.match(/fs=[0-9a-f]+/)[0];
 ok(/HttpOnly/.test(sc)&&/SameSite=Strict/.test(sc)&&/Secure/.test(sc), "session cookie flags");
 r = await call("/admin/whoami",{headers:{Cookie:fs}}); j=await r.json(); ok(j.loggedIn && j.role==="admin", "whoami admin");
-r = await call("/admin/tier",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json",Origin:B},body:JSON.stringify({tier:"Pro"})}); ok(r.status===200,"admin sets tier");
-r = await call("/admin/tier",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json",Origin:"https://evil.test"},body:JSON.stringify({tier:"Lite"})}); ok(r.status===403,"cross-origin POST blocked");
+r = await call("/admin/tier?driver=felix",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json",Origin:B},body:JSON.stringify({tier:"Pro"})}); ok(r.status===200,"admin sets tier");
+r = await call("/admin/tier?driver=felix",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json",Origin:"https://evil.test"},body:JSON.stringify({tier:"Lite"})}); ok(r.status===403,"cross-origin POST blocked");
 // reset keeps tier
-r = await call("/admin/settings",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json"},body:JSON.stringify({reset:true})});
+r = await call("/admin/settings?driver=felix",{method:"POST",headers:{Cookie:fs,"Content-Type":"application/json"},body:JSON.stringify({reset:true})});
 st = JSON.parse(await env.BOOKINGS.get("driver-settings")); ok(st.tier==="Pro" && st.speed===undefined, "reset keeps tier: "+JSON.stringify(st));
 // unauthorized user denied
 globalThis.adminSub="Ustranger";
@@ -72,12 +72,12 @@ await env.BOOKINGS.put("driver-accounts", JSON.stringify({Ustranger:"felix"}));
 r = await call("/admin/login"); const st3=new URL(r.headers.get("Location")).searchParams; globalThis.expNonce=st3.get("nonce");
 r = await call("/admin/callback?code=c&state="+st3.get("state"),{headers:{Cookie:r.headers.get("Set-Cookie").split(";")[0]}});
 const fs2 = r.headers.get("Set-Cookie").match(/fs=[0-9a-f]+/)[0];
-r = await call("/admin/tier",{method:"POST",headers:{Cookie:fs2,"Content-Type":"application/json"},body:JSON.stringify({tier:"Lite"})}); ok(r.status===403,"driver (LINE) cannot set tier");
-r = await call("/admin/data",{headers:{Cookie:fs2}}); j=await r.json(); ok(r.status===200 && j.me.role==="driver" && j.bookings.length===1, "driver sees data");
+r = await call("/admin/tier?driver=felix",{method:"POST",headers:{Cookie:fs2,"Content-Type":"application/json"},body:JSON.stringify({tier:"Lite"})}); ok(r.status===403,"driver (LINE) cannot set tier");
+r = await call("/admin/data?driver=felix",{headers:{Cookie:fs2}}); j=await r.json(); ok(r.status===200 && j.me.role==="driver" && j.bookings.length===1, "driver sees data");
 // logout
-r = await call("/admin/logout",{method:"POST",headers:{Cookie:fs2}}); r = await call("/admin/data",{headers:{Cookie:fs2}}); ok(r.status===401,"logout invalidates session");
+r = await call("/admin/logout",{method:"POST",headers:{Cookie:fs2}}); r = await call("/admin/data?driver=felix",{headers:{Cookie:fs2}}); ok(r.status===401,"logout invalidates session");
 // key login off
-env.ADMIN_KEY_LOGIN="off"; r = await call("/admin/data",{headers:{"x-admin-key":"secret"}}); ok(r.status===401,"key login can be disabled"); delete env.ADMIN_KEY_LOGIN;
+env.ADMIN_KEY_LOGIN="off"; r = await call("/admin/data?driver=felix",{headers:{"x-admin-key":"secret"}}); ok(r.status===401,"key login can be disabled"); delete env.ADMIN_KEY_LOGIN;
 // 5 quota with Lite + ops count
 await env.BOOKINGS.put("driver-settings", JSON.stringify({tier:"Lite"}));
 const ids=[]; for (let i=0;i<99;i++){ const id="q"+i; ids.push(id); await env.BOOKINGS.put("booking:"+id, JSON.stringify({id,userId:"Uq"+i,status:"completed",datetime:"2026-01-01 10:00",type:"長程接送"})); }

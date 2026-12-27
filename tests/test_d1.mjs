@@ -73,7 +73,7 @@ K.set("audit-log", JSON.stringify([{ at: "2026-12-27T01:00:00Z", action: "login"
 // ---- 2. 沒綁 D1 時，DATA_MODE=d1 會退回 KV ----
 env.DATA_MODE = "d1";
 let fs1 = await adminLogin();
-let r = await call("/admin/data", { headers: { Cookie: fs1 } }); let j = await r.json();
+let r = await call("/admin/data?driver=felix", { headers: { Cookie: fs1 } }); let j = await r.json();
 ok(r.status === 200 && j.dataMode === "kv" && j.d1Bound === false, "no D1 binding -> falls back to kv");
 r = await call("/admin/migrate", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: "{}" }); ok(r.status === 400, "migrate without D1 -> 400");
 
@@ -98,15 +98,15 @@ ok(db.db.prepare("SELECT first_seen_at f FROM customers WHERE line_user_id='Uold
 r = await book({ ...base, datetime: tw(3, "09:00") }, "Unew1"); j = await r.json(); ok(r.status === 200, "dual: new booking");
 const newId = j.id;
 ok(!!K.get("booking:" + newId) && !!db.db.prepare("SELECT 1 FROM bookings WHERE id=?").get(newId), "dual: booking written to KV and D1");
-r = await call("/admin/bookings/" + newId + "/status", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ status: "confirmed" }) }); ok(r.status === 200, "dual: confirm");
-r = await call("/admin/customers/Unew1", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ callName: "新朋友" }) }); ok(r.status === 200, "dual: set callName");
-r = await call("/admin/settings", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ plate: "ABC-1234" }) }); ok(r.status === 200, "dual: save settings");
+r = await call("/admin/bookings/" + newId + "/status?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ status: "confirmed" }) }); ok(r.status === 200, "dual: confirm");
+r = await call("/admin/customers/Unew1?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ callName: "新朋友" }) }); ok(r.status === 200, "dual: set callName");
+r = await call("/admin/settings?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ plate: "ABC-1234" }) }); ok(r.status === 200, "dual: save settings");
 r = await call("/admin/migrate/verify", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.ok, "dual: still consistent after writes");
 ok(!K.get("sync-errors"), "dual: no sync errors");
 
 // ---- 5. 切到 D1 模式 ----
 env.DATA_MODE = "d1";
-r = await call("/admin/data", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.dataMode === "d1" && j.bookings.length === 122, "d1: admin list from D1 (" + j.bookings.length + ")");
+r = await call("/admin/data?driver=felix", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.dataMode === "d1" && j.bookings.length === 122, "d1: admin list from D1 (" + j.bookings.length + ")");
 ok(j.bookings[0].id === newId, "d1: newest first like KV");
 ok(j.settings.plate === "ABC-1234" && j.settings.tier === "Pro", "d1: settings from D1");
 ok(j.customers.find(c => c.userId === "Uold2").callName === "王大哥", "d1: meta from D1");
@@ -132,7 +132,7 @@ console.log(`  d1 booking: KV ops ${kvOps} (shadow writes only), D1 queries ${db
 ok(kvOps < 15 && db.queries < 50, "d1: booking cost bounded");
 
 // ---- 6. 名額：同一個交易內檢查 ----
-await call("/admin/tier", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ tier: "Lite" }) });
+await call("/admin/tier?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ tier: "Lite" }) });
 const n0 = db.db.prepare("SELECT COUNT(*) n FROM customers WHERE driver_id='felix'").get().n;
 for (let i = n0; i < 99; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('felix',?, '2026-01-01')").run("Ufill" + i);
 r = await book({ ...base, datetime: tw(6, "16:00") }, "Ubrandnew"); j = await r.json(); ok(r.status === 403 && j.error === "customer_limit", "d1: new customer blocked at Lite 99");
@@ -157,11 +157,11 @@ r = await call("/admin/whoami", { headers: { Cookie: fsd } }); j = await r.json(
 ok(db.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='login'").get().n >= 3, "d1: logins audited in D1");
 
 // ---- 7. 只用 D1 ----
-env.DATA_MODE = "d1only"; await call("/admin/tier", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ tier: "Pro" }) });
+env.DATA_MODE = "d1only"; await call("/admin/tier?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ tier: "Pro" }) });
 r = await book({ ...base, datetime: tw(7, "08:00") }, "Uonly"); j = await r.json(); ok(r.status === 200 && !K.get("booking:" + j.id), "d1only: booking only in D1");
 
 // ---- 8. 回退：切回 kv 仍可用（KV 有 d1 模式期間的資料，沒有 d1only 期間的） ----
-env.DATA_MODE = "kv"; r = await call("/admin/data", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.dataMode === "kv" && j.bookings.some(b => b.id === newId), "rollback to kv works");
+env.DATA_MODE = "kv"; r = await call("/admin/data?driver=felix", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.dataMode === "kv" && j.bookings.some(b => b.id === newId), "rollback to kv works");
 fs.rmSync(path.join(here, ".worker.mjs"));
 console.log(fails ? fails + " FAILED" : "ALL PASSED");
 process.exit(fails ? 1 : 0);

@@ -1,4 +1,4 @@
--- 計程車熟客預約系統：D1 資料表（第一階段）
+-- 計程車熟客預約系統：D1 資料表（第一、二階段）
 -- 資料庫名稱：felix-booking　　Worker binding：DB
 -- 套用：npx wrangler d1 execute felix-booking --remote --file=schema.sql
 -- 可重複執行（全部 IF NOT EXISTS／OR IGNORE）。
@@ -88,5 +88,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
   detail    TEXT            -- 其他欄位（JSON）
 );
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log (at);
+
+-- 第二階段：每位司機的 LINE 設定（Login Channel ID、LIFF ID、Messaging token、Channel secret）
+-- 整包 AES-GCM 加密（主金鑰 Worker secret SECRETS_KEY），hints 只存「已設定／末 4 碼」給畫面顯示
+CREATE TABLE IF NOT EXISTS driver_secrets (
+  driver_id   TEXT PRIMARY KEY,
+  enc         TEXT NOT NULL,
+  iv          TEXT NOT NULL,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  hints       TEXT,
+  updated_at  TEXT
+);
 
 INSERT OR IGNORE INTO drivers (id, status, created_at) VALUES ('felix', 'active', '2026-12-27T00:00:00Z');

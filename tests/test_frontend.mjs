@@ -15,3 +15,11 @@ console.log(bad ? "FAIL raw <svg found" : "PASS no raw markup injected");
 const csvEsc = /const esc=v=>\{[^}]*\}[^;]*;/.exec(code)[0];
 const f = vm.runInContext("("+csvEsc.replace(/^const esc=/,"").replace(/;$/,"")+")",ctx);
 console.log(f("=HYPERLINK(1)")==='"\'=HYPERLINK(1)"' ? "PASS csv formula prefixed" : "FAIL csv "+f("=1"));
+// 管理者司機清單：品牌欄塞惡意字串，不能變成標籤
+{
+  const outEl = { style: {}, innerHTML: "" };
+  ctx.document.getElementById = id => id === "out" ? outEl : el();
+  ctx.fetch = async () => ({ ok: true, status: 200, json: async () => ({ secretsKey: true, drivers: [{ id: "wang", status: "active", brand: evil, tier: "Lite", limit: 99, customers: 1, active: 0, bookings: 1, accounts: 0, line: { liffId: evil }, formUrl: "https://x/d/wang/" }] }) });
+  await vm.runInContext("showDashboard", ctx)();
+  console.log(/<svg/.test(outEl.innerHTML) || !outEl.innerHTML.includes("司機清單") ? "FAIL dashboard injected or empty" : "PASS dashboard renders and escapes driver fields");
+}

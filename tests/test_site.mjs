@@ -37,6 +37,8 @@ for (const s of ["<h3>Free</h3>", "熟客 20 位", "<h3>Lite</h3>", "熟客 100 
 ok(!h.includes("<h3>Pro</h3>") && !h.includes("熟客 99 位"), "舊方案名稱與名額已拿掉");
 ok(!h.includes("元／月") && !/>\s*(99|299|699)\s*</.test(h), "官網不顯示月租價格");
 for (const s of ["不代你回覆", "隨時可以", "Provider", "不能再接其他預約系統", "一對一對話"]) ok(h.includes(s), "FAQ 誠實說明有「" + s + "」");
+ok(h.includes("以你的牌照、所屬車行或車隊") && !h.includes("多元計程車以預約載客為限"), "合規 FAQ 不替司機保證合規");
+ok(h.includes("熟客資料（稱呼、電話、上車地址）會存在平台上") && !h.includes("不看、不存、不使用你的客人對話與名單"), "隱私承諾和實際存的資料一致");
 for (const s of ["衝突", "黑名單", "凍結", "熟客管理", "確認"]) ok(h.includes(s), "功能列表有「" + s + "」");
 ok(!/退休|教師/.test(h), "沒有退休教師賣點");
 ok(h.includes(".need-contact{display:none!important}"), "沒設 SITE_CONTACT_URL 時「聯絡我們」按鈕隱藏");

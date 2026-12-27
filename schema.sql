@@ -1,0 +1,92 @@
+-- 計程車熟客預約系統：D1 資料表（第一階段）
+-- 資料庫名稱：felix-booking　　Worker binding：DB
+-- 套用：npx wrangler d1 execute felix-booking --remote --file=schema.sql
+-- 可重複執行（全部 IF NOT EXISTS／OR IGNORE）。
+
+CREATE TABLE IF NOT EXISTS drivers (
+  id          TEXT PRIMARY KEY,            -- 司機代號，例如 felix
+  status      TEXT NOT NULL DEFAULT 'active', -- active／suspended／pending
+  created_at  TEXT NOT NULL
+);
+
+-- 司機在後台 LINE Login 頻道下的 userId → 司機代號（取代 KV 的 driver-accounts）
+CREATE TABLE IF NOT EXISTS driver_accounts (
+  line_user_id TEXT PRIMARY KEY,
+  driver_id    TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+
+-- 管理者（另可用 Worker secret ADMIN_LINE_USER_IDS，兩邊任一列入即為管理者）
+CREATE TABLE IF NOT EXISTS admins (
+  line_user_id TEXT PRIMARY KEY,
+  created_at   TEXT NOT NULL
+);
+
+-- 司機設定（品牌、車牌、車速、開放時段、等級 tier…），第一階段整包存 JSON，與 KV 的 driver-settings 相同
+CREATE TABLE IF NOT EXISTS driver_settings (
+  driver_id  TEXT PRIMARY KEY,
+  data       TEXT NOT NULL DEFAULT '{}',
+  updated_at TEXT
+);
+
+-- 客人（每位司機各自一份；名額以這張表計算）
+CREATE TABLE IF NOT EXISTS customers (
+  driver_id     TEXT NOT NULL,
+  line_user_id  TEXT NOT NULL,
+  display_name  TEXT,
+  first_seen_at TEXT,
+  PRIMARY KEY (driver_id, line_user_id)
+);
+
+-- 熟客管理資料（稱呼、備註、黑名單、No-Show、取消計數、凍結）
+CREATE TABLE IF NOT EXISTS customer_meta (
+  driver_id     TEXT NOT NULL,
+  line_user_id  TEXT NOT NULL,
+  call_name     TEXT NOT NULL DEFAULT '',
+  note          TEXT NOT NULL DEFAULT '',
+  blacklisted   INTEGER NOT NULL DEFAULT 0,
+  no_show       INTEGER NOT NULL DEFAULT 0,
+  cancel_streak INTEGER NOT NULL DEFAULT 0,
+  frozen_until  TEXT NOT NULL DEFAULT '',
+  updated_at    TEXT,
+  PRIMARY KEY (driver_id, line_user_id)
+);
+
+-- 訂單。datetime 為台灣時間 'YYYY-MM-DD HH:MM'（與現行相同，字串可直接比大小）
+CREATE TABLE IF NOT EXISTS bookings (
+  id            TEXT PRIMARY KEY,
+  driver_id     TEXT NOT NULL,
+  line_user_id  TEXT NOT NULL,
+  name          TEXT,
+  status        TEXT NOT NULL,
+  created_at    TEXT,
+  type          TEXT,
+  dir           TEXT,
+  datetime      TEXT NOT NULL,
+  address       TEXT,
+  address_label TEXT,
+  dest          TEXT,
+  pin           TEXT,
+  pin_dest      TEXT,
+  people        INTEGER,
+  bags          INTEGER,
+  phone         TEXT,
+  cancelled_at  TEXT,
+  extra         TEXT           -- 舊訂單裡其他欄位（JSON），搬遷不遺失
+);
+CREATE INDEX IF NOT EXISTS idx_bookings_active  ON bookings (driver_id, status, datetime);
+CREATE INDEX IF NOT EXISTS idx_bookings_user    ON bookings (driver_id, line_user_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_created ON bookings (driver_id, created_at);
+
+-- 操作紀錄（登入、改等級、搬遷…）
+CREATE TABLE IF NOT EXISTS audit_log (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  at        TEXT NOT NULL,
+  action    TEXT NOT NULL,
+  actor     TEXT,
+  driver_id TEXT,
+  detail    TEXT            -- 其他欄位（JSON）
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit_log (at);
+
+INSERT OR IGNORE INTO drivers (id, status, created_at) VALUES ('felix', 'active', '2026-12-27T00:00:00Z');

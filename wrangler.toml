@@ -5,3 +5,14 @@ compatibility_date = "2026-12-01"
 [[kv_namespaces]]
 binding = "BOOKINGS"
 id = "343c0848e63249e7bebe8b7352177131"
+
+# 資料層模式：kv（現行）→ dual（雙寫）→ d1（讀 D1，KV 留作回退）→ d1only
+# 沒綁 D1 時一律當 kv。切換只要改這一行再部署。
+[vars]
+DATA_MODE = "kv"
+
+# D1：小豬執行 `npx wrangler d1 create felix-booking` 後，把印出的 database_id 填進來並取消註解
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "felix-booking"
+# database_id = "<填 wrangler d1 create 印出的 id>"

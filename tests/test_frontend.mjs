@@ -1,0 +1,17 @@
+// 後台前端跳脫測試：node tests/test_frontend.mjs
+import fs from "node:fs"; import vm from "node:vm"; import path from "node:path"; import { fileURLToPath } from "node:url";
+const here = path.dirname(fileURLToPath(import.meta.url));
+const html = fs.readFileSync(path.join(here, "..", "src", "admin.html"), "utf8");
+const code = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join("\n;\n");
+const el = () => ({style:{},textContent:"",innerHTML:"",value:"",append(){},prepend(){},addEventListener(){}});
+const ctx = { navigator:{}, localStorage:{getItem(){return null},setItem(){},removeItem(){}}, sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},
+  document:{getElementById:()=>el(),querySelectorAll:()=>[],createElement:()=>el(),createTextNode:()=>({})}, fetch:async()=>({ok:false,json:async()=>({})}), alert(){}, confirm(){return true}, window:{}, location:{}, console };
+ctx.window = ctx; vm.createContext(ctx); vm.runInContext(code, ctx);
+const evil = '"><svg onload=alert(1)>';
+const b = {id:"abc",status:"pending",type:evil,dir:evil,datetime:evil,address:evil,addressLabel:evil,dest:evil,pin:evil,pinDest:evil,people:evil,bags:evil,name:evil,phone:evil,userId:"U1"};
+const out = [vm.runInContext("card",ctx)(b,true), vm.runInContext("calendar",ctx)([{...b,datetime:"2026-12-28 10:00"}]), vm.runInContext("navBtns",ctx)({...b,type:"長程接送"}), vm.runInContext("conflicts",ctx)([{...b,datetime:"2026-12-28 10:00"},{...b,datetime:"2026-12-28 10:05"}]).join("")].join("\n");
+const bad = /<svg/.test(out);
+console.log(bad ? "FAIL raw <svg found" : "PASS no raw markup injected");
+const csvEsc = /const esc=v=>\{[^}]*\}[^;]*;/.exec(code)[0];
+const f = vm.runInContext("("+csvEsc.replace(/^const esc=/,"").replace(/;$/,"")+")",ctx);
+console.log(f("=HYPERLINK(1)")==='"\'=HYPERLINK(1)"' ? "PASS csv formula prefixed" : "FAIL csv "+f("=1"));

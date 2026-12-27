@@ -1,0 +1,200 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>計程車熟客預約系統</title><link rel="manifest" href="/admin/manifest.json"><link rel="icon" href="/admin/icon.png"><meta name="theme-color" content="#8a6d3b">
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,"Noto Sans TC",sans-serif;background:linear-gradient(180deg,#fdf8ee,#f7efe0);margin:0;padding:18px;color:#2b2118;max-width:720px;margin:auto}
+h1{font-size:26px;margin:6px 0 2px}h2{font-size:19px;margin:22px 0 8px;color:#6b5220}
+.sub{color:#8a7a5f;font-size:14px;margin-bottom:14px}
+.card{background:#fff;border-radius:16px;padding:16px;margin:10px 0;box-shadow:0 2px 10px #8a6d3b22;border:1px solid #efe3cb;line-height:1.65}
+input,button{font-size:16px;padding:11px 14px;border-radius:12px}
+input{border:1.5px solid #d9c9a8;background:#fffdf8}
+button{background:#8a6d3b;color:#fff;border:0;margin:6px 6px 0 0;font-weight:700;cursor:pointer}
+button.ghost{background:#f1e8d5;color:#6b5220}button.green{background:#06c755}
+.muted{color:#97876a;font-size:14px}.st{font-weight:800;padding:2px 10px;border-radius:99px;font-size:14px}
+.pending{background:#fff3d6;color:#9a6a00}.confirmed{background:#e2f5e9;color:#1e7d32}.completed{background:#eee;color:#555}.cancelled{background:#fdecea;color:#b03a2e}
+.stats{display:flex;gap:10px}.stat{flex:1;background:#fff;border-radius:16px;padding:14px;text-align:center;box-shadow:0 2px 10px #8a6d3b22;border:1px solid #efe3cb}
+.stat b{font-size:26px;display:block;color:#6b5220}
+</style></head><body>
+<div style="display:flex;justify-content:space-between;align-items:center"><h1>🚕 計程車熟客預約系統</h1><button id="gear" onclick="toggleSettings()" style="font-size:24px;background:none;margin:0;padding:6px" title="司機設定">⚙️</button></div><div id="settingsPanel" style="display:none"></div><div class="sub">訂單・熟客・排程衝突，一頁看完</div>
+<div id="meBar" class="muted" style="display:none;margin:6px 0"></div><div id="login" class="card"><button class="green" id="lineBtn" onclick="location.href='/admin/login'" style="display:none">用 LINE 登入</button><div id="keyBox" style="display:none;margin-top:10px"><input type="password" id="k" placeholder="管理密碼（過渡期）" style="width:60%"> <button onclick="keyLogin()">進入</button></div><div id="loginMsg" class="muted"></div></div><div id="out"></div>
+<script>if("serviceWorker"in navigator)navigator.serviceWorker.register("/admin/sw.js");
+const ST={pending:"待確認",confirmed:"已確認",completed:"已完成",cancelled:"已取消",noshow:"No-Show"};
+async function setStatus(id,status){
+await fetch("/admin/bookings/"+id+"/status",{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify({status})});load();}
+async function saveCust(uid){
+await fetch("/admin/customers/"+uid,{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify({callName:document.getElementById("cn-"+uid).value,note:document.getElementById("nt-"+uid).value})});load();}
+async function custAction(uid,patch){
+await fetch("/admin/customers/"+uid,{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify(patch)});load();}
+function exportOrders(fmt){const bs=window.__bookings||[];
+const stamp=new Date().toISOString().slice(0,10);
+let blob,name;
+if(fmt==="json"){blob=new Blob([JSON.stringify(bs,null,2)],{type:"application/json"});name="訂單備份_"+stamp+".json";}
+else{const head=["訂單編號","狀態","類型","方向","日期時間","地址","目的地","人數","行李件數","客人","電話","建立時間"];
+const esc=v=>{let s=String(v==null?"":v);if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+const rows=bs.map(b=>[b.id,ST[b.status]||b.status,b.type,b.dir||"",b.datetime,b.address,b.dest||"",b.people||"",b.bags==null?"":b.bags,b.name||"",b.phone||"",b.createdAt||""].map(esc).join(","));
+blob=new Blob(["\ufeff"+head.join(",")+"\n"+rows.join("\n")],{type:"text/csv;charset=utf-8"});name="訂單匯出_"+stamp+".csv";}
+const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download=name;a.click();URL.revokeObjectURL(a.href);}
+function groupOrders(list){if(!list.length)return "";
+const months={};
+list.forEach(b=>{const d=b.datetime.slice(0,10),m=d.slice(0,7);
+const dt=new Date(d+"T00:00:00");const dow=(dt.getDay()+6)%7;
+const mon=new Date(dt);mon.setDate(dt.getDate()-dow);
+const sun=new Date(mon);sun.setDate(mon.getDate()+6);
+const wk=mon.toISOString().slice(0,10)+" ~ "+sun.toISOString().slice(0,10);
+months[m]=months[m]||{};months[m][wk]=months[m][wk]||{};(months[m][wk][d]=months[m][wk][d]||[]).push(b);});
+const cnt=o=>Object.values(o).reduce((s,v)=>s+(Array.isArray(v)?v.length:cnt(v)),0);
+return Object.keys(months).sort().reverse().map(m=>
+'<details class="card"><summary style="font-size:20px;font-weight:700;cursor:pointer">'+esc(m)+'（'+cnt(months[m])+' 筆）</summary>'+
+Object.keys(months[m]).sort().reverse().map(w=>
+'<details style="margin:8px 0 8px 12px"><summary style="font-weight:700;cursor:pointer">'+esc(w)+'（'+cnt(months[m][w])+' 筆）</summary>'+
+Object.keys(months[m][w]).sort().reverse().map(d=>
+'<details style="margin:8px 0 8px 12px"><summary style="cursor:pointer">'+esc(d)+'（'+months[m][w][d].length+' 筆）</summary>'+
+months[m][w][d].map(b=>card(b,true,false)).join("")+'</details>').join("")+'</details>').join("")+'</details>').join("");}
+function filterOrders(){const q=(document.getElementById("ordQ").value||"").toLowerCase();
+const st=document.getElementById("ordSt").value;
+const list=(window.__bookings||[]).filter(b=>["completed","cancelled","noshow"].includes(b.status)&&(!st||b.status===st)&&(!q||JSON.stringify(b).toLowerCase().includes(q)))
+.sort((x,y)=>x.datetime<y.datetime?1:-1);
+document.getElementById("ordList").innerHTML=groupOrders(list)||'<div class="card">沒有符合的訂單</div>';
+const all=window.__bookings||[];const cnt=s=>all.filter(b=>b.status===s).length;
+document.getElementById("ordCount").textContent="共 "+all.length+" 筆｜待確認 "+cnt("pending")+"・已確認 "+cnt("confirmed")+"・完成 "+cnt("completed")+"・取消 "+cnt("cancelled")+"・未出現 "+cnt("noshow");}
+function filterCustomers(){const q=(document.getElementById("custQ").value||"").toLowerCase();
+let list=(window.__customers||[]).filter(c=>!q||((c.callName||"")+(c.note||"")+(c.name||"")+(c.phone||"")).toLowerCase().includes(q));
+const sort=(document.getElementById("custSort")||{}).value||"recent";
+if(sort==="count")list=list.slice().sort((x,y)=>y.count-x.count);
+else if(sort==="name")list=list.slice().sort((x,y)=>(x.callName||x.name||"").localeCompare(y.callName||y.name||"","zh-Hant"));
+else list=list.slice().sort((x,y)=>x.last<y.last?1:-1);
+document.getElementById("custList").innerHTML=list.slice(0,50).map(c=>window.__custCard(c)).join("")||'<div class="card">沒有符合的客戶</div>';
+document.getElementById("custCount").textContent="顯示 "+Math.min(list.length,50)+" / 共 "+list.length+" 位";}
+async function load(){
+const r=await fetch("/admin/data",{headers:AH()});if(r.status===401){sessionStorage.removeItem("ak");showLogin("請先登入");return;}if(!r.ok){alert("讀取失敗，請稍後再試");return;}
+const j=await r.json();window.__settings=j.settings||{};renderMe(j.me);document.getElementById("login").style.display="none";
+window.__bookings=j.bookings;const upcoming=j.bookings.filter(b=>b.status==="pending"||b.status==="confirmed").sort((a,b)=>a.datetime<b.datetime?-1:1);
+const warns=conflicts(upcoming);
+window.__settings=j.settings||{};document.getElementById("settingsPanel").innerHTML="<div class='card'><h2 style='margin-top:0'>司機設定</h2>"+["brand|品牌名稱（預設 Felix Taxi）","fleet|車隊","phone1|叫車電話1（免付費）","phone2|叫車電話2（手機撥打）","driverNo|駕駛編號","plate|車牌號","speed|平均車速 km/h（預設35）","days|開放預約天數（預設7）","start|每日開始時間（預設05:30）","end|每日結束時間（預設21:00）"].map(x=>{const p=x.split("|");return "<label>"+p[1]+"<br><input id='set-"+p[0]+"' value='"+esc((j.settings||{})[p[0]]||"")+"' style='width:100%'></label><br>";}).join("")+"<button onclick='saveSettings()'>儲存設定</button><button class='ghost' onclick='resetSettings()'>重製回預設值</button>"+tierBox(j)+"</div>";
+const pend=upcoming.filter(b=>b.status==="pending"),conf=upcoming.filter(b=>b.status==="confirmed");
+window.__customers=j.customers;window.__custCard=c=>'<div class="card"'+(c.blacklisted?' style="background:#fdecea;border:2px solid #e53935"':'')+'><b>'+esc(c.callName||c.name||"未命名")+'</b>'+(c.callName&&c.name?'（LINE：'+esc(c.name)+'）':'')+(c.blacklisted?' <b style="color:#e53935">🚫 黑名單</b>':'')+(c.frozenUntil?' <b style="color:#1976d2">❄️ 凍結至 '+c.frozenUntil.slice(0,10)+'</b>':'')+'　預約 '+c.count+' 次'+(c.cancelled?'（取消 '+c.cancelled+'）':'')+(c.noShow?'　<b style="color:#e53935">No-Show '+c.noShow+' 次</b>':'')+'　取消計數 '+(c.cancelStreak||0)+'/3'+'<br>電話：'+esc(c.phone||"-")+'<br><span class="muted">最近預約：'+esc(c.last)+'</span><br><input id="cn-'+c.userId+'" placeholder="怎麼稱呼（例：王大哥）" value="'+esc(c.callName||'')+'" style="width:45%"> <input id="nt-'+c.userId+'" placeholder="備註（例：常去機場）" value="'+esc(c.note||'')+'" style="width:45%"><button onclick="saveCust(\''+c.userId+'\')">儲存稱呼/備註</button><button class="ghost" onclick="custAction(\''+c.userId+'\',{noShowDelta:1})">記一次 No-Show</button>'+(c.noShow?'<button class="ghost" onclick="custAction(\''+c.userId+'\',{noShowDelta:-1})">No-Show -1</button>':'')+(c.frozenUntil?'<button onclick="custAction(\''+c.userId+'\',{frozenDays:0,resetCancelStreak:true})">解除凍結</button>':'<button class="ghost" onclick="custAction(\''+c.userId+'\',{frozenDays:14})">❄️ 凍結14天</button>')+(c.blacklisted?'<button onclick="custAction(\''+c.userId+'\',{blacklisted:false})">解除黑名單</button>':'<button style="background:#e53935" onclick="if(confirm(\'加入黑名單後，此客人將無法再預約。確定？\'))custAction(\''+c.userId+'\',{blacklisted:true})">🚫 加入黑名單</button>')+'</div>';
+const warnHtml=warns.length?'<div class="card" style="background:#fdecea;border:2px solid #e53935"><b>⚠️ 排程衝突提醒</b><br>'+warns.join("<br>")+'</div>':"";
+const tabs=[["待確認："+pend.length+"<br>待接單："+j.bookings.filter(b=>b.status==="confirmed").length,calendar(j.bookings)],
+["已完成："+j.bookings.filter(b=>b.status==="completed").length+"<br>已刪單："+j.bookings.filter(b=>["cancelled","noshow"].includes(b.status)).length+(warns.length?" ⚠️"+warns.length:""),warnHtml+'<div class="card"><b>訂單保存 2 年</b>　<span class="muted" id="ordCount"></span><br><input id="ordQ" placeholder="搜尋客人、電話、地址…" style="width:55%" oninput="filterOrders()"> <select id="ordSt" onchange="filterOrders()" style="padding:10px"><option value="">完成/取消/No-Show</option><option value="completed">已完成</option><option value="cancelled">已取消</option><option value="noshow">No-Show</option></select><br><button onclick="exportOrders(\'csv\')">⬇ 匯出 CSV</button><button class="ghost" onclick="exportOrders(\'json\')">⬇ 備份 JSON</button></div><div id="ordList"></div>'],
+["熟客管理 "+j.customers.length,'<div class="card"><b>客戶名額</b>　<span class="muted" id="custUsage"></span><br><input id="custQ" placeholder="以稱呼、備註搜尋…" style="width:55%" oninput="filterCustomers()"> <select id="custSort" onchange="filterCustomers()" style="padding:10px"><option value="recent">以預約時間排序</option><option value="count">以預約次數排序</option><option value="name">以稱呼排序</option></select> <span class="muted" id="custCount"></span></div><div id="custList"></div>']];
+document.getElementById("out").innerHTML=
+'<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">'+tabs.map((t,i)=>'<button class="tabbtn" id="tab-'+i+'" onclick="showTab('+i+')" style="flex:1;min-width:64px;background:'+(i===0?"#8a6d3b":"#f1e8d5")+';color:'+(i===0?"#fff":"#6b5220")+'">'+t[0]+'</button>').join("")+'</div>'+
+tabs.map((t,i)=>'<div class="tabpanel" id="panel-'+i+'" style="display:'+(i===0?"block":"none")+'">'+t[1]+'</div>').join("");
+filterOrders();filterCustomers();
+const _lim0={Lite:99,Plus:299,Pro:1000};const _tier=_lim0[(window.__settings||{}).tier]?window.__settings.tier:'Lite';const _lim=_lim0[_tier];
+document.getElementById('custUsage').textContent=_tier+' 版：'+(window.__customers||[]).length+' / '+_lim+' 位';}
+let myPos=null;
+function toggleDetail(id){const el=document.getElementById("dt-"+id);if(!el)return;
+const open=el.style.display==="none";el.style.display=open?"block":"none";
+if(open){const eta=document.getElementById("eta-"+id);const b=(window.__bookings||[]).find(x=>x.id===id);
+if(eta&&b&&b.pin){const show=()=>{if(!myPos){eta.textContent="到上車地點：無法取得你的位置";return;}
+const d=distKm(myPos,b.pin);const travel=Math.ceil(d/35*60)+10;
+const pickup=new Date(b.datetime.replace(" ","T"));
+const depart=new Date(pickup.getTime()-travel*60000);
+const pad=n=>String(n).padStart(2,"0");
+const left=Math.round((depart-Date.now())/60000);
+let warn="";
+if(left>30)warn="🟢 還早，"+pad(depart.getHours())+":"+pad(depart.getMinutes())+" 出發";
+else if(left>10)warn="🟡 準備出發，剩 "+left+" 分鐘";
+else if(left>=0)warn="🔴 現在出發！剩 "+left+" 分鐘";
+else warn="🔴 已超過出發時間 "+(-left)+" 分鐘，快出發！";
+eta.innerHTML="到上車地點：約 "+d.toFixed(1)+" 公里，預估 "+travel+" 分鐘<br><b style='font-size:20px'>"+warn+"</b>";};
+if(myPos)show();else if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>{myPos=p.coords.latitude+","+p.coords.longitude;show();},()=>show(),{timeout:8000});
+else show();}}}
+function gotoBooking(id){showTab(0);const el=document.getElementById("bk-"+id);
+if(el){el.scrollIntoView({behavior:"smooth",block:"center"});el.style.outline="3px solid #06c755";setTimeout(()=>el.style.outline="",2000);}}
+function showTab(i){document.querySelectorAll(".tabpanel").forEach((p,k)=>p.style.display=k===i?"block":"none");
+document.querySelectorAll(".tabbtn").forEach((b,k)=>{b.style.background=k===i?"#8a6d3b":"#f1e8d5";b.style.color=k===i?"#fff":"#6b5220";});}
+function toggleSettings(){const p=document.getElementById("settingsPanel"),o=document.getElementById("out");
+const open=p.style.display==="none";p.style.display=open?"block":"none";o.style.display=open?"none":"block";}
+async function saveSettings(){const body={};document.querySelectorAll("#settingsPanel input[id^='set-']").forEach(el=>body[el.id.slice(4)]=el.value.trim());
+const r=await fetch("/admin/settings",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify(body)});
+alert(r.ok?"設定已儲存":"儲存失敗");if(r.ok)load();}
+async function resetSettings(){if(!confirm("確定重製所有司機設定回預設值？"))return;
+await fetch("/admin/settings",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({reset:true})});
+alert("已重製回預設值");load();}
+function navBtns(b){const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.616321"};
+const going=b.dir==="送機"||b.dir==="送站";
+const pickup=b.type==="長程接送"?b.pin:(going?b.pin:PLACE[b.type]);
+const dest=b.type==="長程接送"?b.pinDest:(going?PLACE[b.type]:b.pin);
+const destName=b.type==="機場接送"?(going?"台中國際機場":"目的地"):b.type==="高鐵接送"?(going?"高鐵台中站":"目的地"):"目的地";
+const btn=(pin,label,color)=>pin?'<a href="https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(pin)+'" target="_blank" rel="noopener" style="display:inline-block;padding:10px 16px;border-radius:12px;background:'+color+';color:#fff;font-weight:700;text-decoration:none;margin:4px 6px 4px 0">🧭 '+label+'</a>':"";
+return btn(pickup,"導航到上車地點","#06c755")+btn(dest,"導航到"+destName,"#1e88e5");}
+function calendar(list){
+const show=list.filter(b=>b.status==="pending"||b.status==="confirmed");
+if(!show.length)return '<div class="card">目前沒有預約</div>';
+const byDay={};show.forEach(b=>{const d=b.datetime.slice(0,10);(byDay[d]=byDay[d]||[]).push(b);});
+const sc={pending:"#f9a825",confirmed:"#06c755",completed:"#9e9e9e"};
+const sl={pending:"預約",confirmed:"已確定",completed:"已完成"};
+return '<div style="display:flex;gap:14px;margin:4px 2px;font-size:14px">'+Object.keys(sc).map(k=>'<span><i style="display:inline-block;width:14px;height:14px;border-radius:4px;background:'+sc[k]+';vertical-align:-2px"></i> '+sl[k]+'</span>').join("")+'</div>'+
+Object.keys(byDay).sort().map(d=>{
+const rows=byDay[d].sort((x,y)=>x.datetime<y.datetime?-1:1).map(b=>{
+const t=b.datetime.slice(11,16),h=+t.slice(0,2),m=+t.slice(3,5);
+const start=(h*60+m-330)/(1260-330)*100; // 05:30-21:00
+const width=Math.max(tripMin(b)/(1260-330)*100,26);
+return '<div onclick="toggleDetail(\''+b.id+'\')" style="display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer"><span style="width:52px;font-weight:700">'+t+'</span><div style="flex:1;background:#f3ead8;border-radius:8px;height:28px;position:relative;overflow:hidden"><div style="position:absolute;left:'+Math.max(start,0).toFixed(1)+'%;width:'+width.toFixed(1)+'%;top:2px;height:24px;background:'+(sc[b.status]||"#8a6d3b")+';color:#fff;border-radius:6px;font-size:13px;padding:3px 8px;white-space:nowrap;overflow:hidden">'+esc(b.type.replace("接送",""))+(b.dir?"・"+esc(b.dir):"")+' '+sl[b.status]+'</div></div></div><div id="dt-'+b.id+'" style="display:none;margin:0 0 10px 60px;background:#fff;border:1px solid #efe3cb;border-radius:12px;padding:12px;line-height:1.7">'+
+'<b>'+esc(b.type)+(b.dir?"・"+esc(b.dir):"")+'</b>　'+esc(b.datetime)+'<br>'+esc(b.addressLabel||"地址")+"："+esc(b.address)+(b.dest?"<br>目的地："+esc(b.dest):"")+(b.people?"<br>人數："+num0(b.people)+" 人　行李："+num0(b.bags)+" 件":"")+"<br>客人："+esc(b.name||"")+"<br>電話："+esc(b.phone||"")+"<br>預估車程：約 "+tripMin(b)+" 分鐘<br><span id='eta-"+b.id+"'>到上車地點：計算中…</span><br>"+navBtns(b)+"<br>"+
+(b.status==="pending"?'<button onclick="setStatus(\''+b.id+'\',\'confirmed\')">確認接單</button>':"")+
+(b.status!=="completed"?'<button onclick="setStatus(\''+b.id+'\',\'completed\')">完成</button><button class="ghost" onclick="setStatus(\''+b.id+'\',\'cancelled\')">取消拒絕</button><button class="ghost" onclick="setStatus(\''+b.id+'\',\'noshow\')">No-Show</button>':"")+
+'</div>';}).join("");
+return '<div class="card"><b>'+d+'</b><div style="display:flex;justify-content:space-between;font-size:11px;color:#97876a;margin-left:60px"><span>05:30</span><span>09時</span><span>13時</span><span>17時</span><span>21時</span></div>'+rows+'</div>';}).join("");}
+function esc(v){return String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");}
+function num0(v){const n=Number(v);return isFinite(n)?n:0;}
+function S(){return Object.assign({speed:35,buffer:15,travelSpeed:30,travelBuffer:10,travelDefault:30,airportMin:60,hsrMin:40,longMin:90},window.__settings||{});}
+function card(b,actions,nav){return '<div class="card" id="bk-'+b.id+'"><b>'+esc(b.type)+(b.dir?"・"+esc(b.dir):"")+'</b>　<span class="st '+esc(b.status)+'">'+esc(ST[b.status]||b.status)+'</span><br>'+esc(b.datetime)+'<br>'+esc(b.addressLabel||"地址")+"："+esc(b.address)+(b.dest?"<br>目的地："+esc(b.dest):"")+(b.people?"<br>人數："+num0(b.people)+" 人　行李："+num0(b.bags)+" 件":"")+'<br>'+esc(b.name||"")+"　"+esc(b.phone||"")+(nav===false?"":"<br>"+navBtns(b))+
+(actions?'<br>'+(b.status==="pending"?'<button onclick="setStatus(\''+b.id+'\',\'confirmed\')">確認接單</button>':"")+
+((b.status==="completed"||b.status==="cancelled"||b.status==="noshow")?'<button class="ghost" onclick="setStatus(\''+b.id+'\',\'confirmed\')">改回已確認</button>':'<button onclick="setStatus(\''+b.id+'\',\'completed\')">完成</button><button class="ghost" onclick="setStatus(\''+b.id+'\',\'cancelled\')">取消</button><button class="ghost" onclick="setStatus(\''+b.id+'\',\'noshow\')">No-Show</button>'):"")+'</div>';}
+function distKm(a,b){if(!a||!b)return null;const[x1,y1]=a.split(",").map(Number),[x2,y2]=b.split(",").map(Number);
+const R=6371,dLa=(x2-x1)*Math.PI/180,dLo=(y2-y1)*Math.PI/180;
+const h=Math.sin(dLa/2)**2+Math.cos(x1*Math.PI/180)*Math.cos(x2*Math.PI/180)*Math.sin(dLo/2)**2;
+return 2*R*Math.asin(Math.sqrt(h));}
+const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.616321"};
+function endPin(b){ // where the trip ends
+  if(b.type==="長程接送")return b.pinDest||b.pin;
+  const going=b.dir==="送機"||b.dir==="送站";
+  return going?PLACE[b.type]:b.pin;}
+function startPin(b){
+  if(b.type==="長程接送")return b.pin;
+  const going=b.dir==="送機"||b.dir==="送站";
+  return going?b.pin:PLACE[b.type];}
+function tripMin(b){const d=distKm(startPin(b),endPin(b));
+  const c=S();return d==null?(b.type==="機場接送"?c.airportMin:b.type==="高鐵接送"?c.hsrMin:c.longMin):Math.ceil(d/c.speed*60)+c.buffer;}
+function conflicts(list){const out=[];
+for(let i=0;i<list.length-1;i++){const a=list[i],b=list[i+1];
+const gap=(new Date(b.datetime.replace(" ","T"))-new Date(a.datetime.replace(" ","T")))/60000;
+const d=distKm(endPin(a),startPin(b));
+const c=S();const travel=d==null?c.travelDefault:Math.ceil(d/c.travelSpeed*60)+c.travelBuffer;
+const need=tripMin(a)+travel;
+if(gap<need)out.push("「"+esc(a.datetime)+" "+esc(a.type)+"」接「"+esc(b.datetime)+" "+esc(b.type)+"」：間隔 "+Math.round(gap)+" 分鐘，預估需要 "+need+" 分鐘（車程約 "+tripMin(a)+" 分＋移動 "+travel+" 分"+(d==null?"，距離未知以"+c.travelDefault+"分計":"，距離約 "+d.toFixed(1)+" 公里")+"），可能來不及，建議改派或調整時間。");}
+return out;}
+function AH(){const k=sessionStorage.getItem("ak");return k?{"x-admin-key":k}:{};}
+function showLogin(msg){document.getElementById("login").style.display="";document.getElementById("out").innerHTML="";document.getElementById("meBar").style.display="none";document.getElementById("loginMsg").textContent=msg||"";}
+function keyLogin(){sessionStorage.setItem("ak",document.getElementById("k").value);document.getElementById("k").value="";load();}
+async function logout(){sessionStorage.removeItem("ak");await fetch("/admin/logout",{method:"POST"});location.reload();}
+function renderMe(me){me=me||{};const el=document.getElementById("meBar");el.style.display="";el.textContent="";
+el.append(document.createTextNode((me.name?me.name+"・":"")+(me.role==="admin"?"管理者":"司機")+(me.via==="key"?"（管理密碼登入）":"（LINE 登入）")+"　"));
+const b=document.createElement("button");b.className="ghost";b.textContent="登出";b.onclick=logout;el.append(b);}
+function tierBox(j){if(!j.me||j.me.role!=="admin")return "";const t=(j.settings||{}).tier||"Lite";
+return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' style='padding:10px'>"+["Lite","Plus","Pro"].map(x=>"<option"+(x===t?" selected":"")+">"+x+"</option>").join("")+"</select> <button onclick='saveTier()'>儲存等級</button>"+migrateBox(j);}
+const MODE_NAME={kv:"KV（現行）",dual:"雙寫（讀 KV，寫 KV＋D1）",d1:"D1（讀 D1，寫 D1＋KV）",d1only:"只用 D1"};
+function migrateBox(j){return "<h3>資料庫搬遷（D1）</h3><div class='muted'>目前模式："+esc(MODE_NAME[j.dataMode]||j.dataMode||"")+(j.d1Bound?"":"（尚未綁定 D1）")+"</div>"+
+(j.d1Bound?"<button onclick='runMigrate()'>把 KV 資料搬到 D1</button><button class='ghost' onclick='runVerify()'>比對 KV 與 D1</button>":"")+"<pre id='migOut' style='white-space:pre-wrap;font-size:13px'></pre>";}
+async function runMigrate(){if(!confirm("把 KV 的訂單、客人、設定搬到 D1？可重複執行，不會刪 KV 資料。"))return;
+const out=document.getElementById("migOut");let cursor=0;
+for(;;){const r=await fetch("/admin/migrate",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({cursor})});
+const j=await r.json().catch(()=>({}));if(!r.ok){out.textContent="搬遷失敗："+(j.message||j.error||r.status);return;}
+out.textContent="已搬 "+j.migrated+" / "+j.total+" 筆訂單";if(j.done)break;cursor=j.next;}
+out.textContent+="，完成。接著按「比對 KV 與 D1」。";}
+async function runVerify(){const out=document.getElementById("migOut");out.textContent="比對中…";
+const r=await fetch("/admin/migrate/verify",{headers:AH()});const j=await r.json().catch(()=>({}));
+if(!r.ok){out.textContent="比對失敗："+(j.message||j.error||r.status);return;}
+out.textContent=(j.ok?"✅ 一致":"⚠️ 不一致")+"\n訂單 KV "+j.bookings.kv+"／D1 "+j.bookings.d1+"\n進行中 KV "+j.active.kv+"／D1 "+j.active.d1+"\n客人 KV "+j.customers.kv+"／D1 "+j.customers.d1+"\n設定一致："+(j.settingsEqual?"是":"否")+
+(j.missingInD1.length?"\nD1 缺少："+j.missingInD1.join(", "):"")+(j.extraInD1.length?"\nD1 多出："+j.extraInD1.join(", "):"")+(j.different.length?"\n內容不同："+j.different.join(", "):"")+(j.metaDiff.length?"\n熟客資料不同："+j.metaDiff.length+" 位":"");}
+async function saveTier(){const r=await fetch("/admin/tier",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({tier:document.getElementById("tierSel").value})});
+alert(r.ok?"等級已更新":"更新失敗");if(r.ok)load();}
+// 舊版把管理密碼與「生物辨識」存在手機裡，這裡清掉
+localStorage.removeItem("ak");localStorage.removeItem("bioCred");
+(async()=>{let w={};try{const r=await fetch("/admin/whoami");if(r.ok)w=await r.json();}catch(_){}
+document.getElementById("lineBtn").style.display=w.lineLogin?"":"none";
+document.getElementById("keyBox").style.display=w.keyLogin?"":"none";
+if(!w.lineLogin&&!w.keyLogin)document.getElementById("loginMsg").textContent="後台登入尚未設定";
+if(w.loggedIn||sessionStorage.getItem("ak"))load();})();
+</script></body></html>

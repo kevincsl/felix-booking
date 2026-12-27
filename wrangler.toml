@@ -12,6 +12,7 @@ id = "343c0848e63249e7bebe8b7352177131"
 DATA_MODE = "d1"
 SHARED_LOGIN_CHANNEL_ID = "2013455003"
 SHARED_LIFF_ID = "2013455003-a9miX62F"
+SIGNUP = "mock"
 
 # D1：小豬執行 `npx wrangler d1 create felix-booking` 後，把印出的 database_id 填進來並取消註解
 [[d1_databases]]

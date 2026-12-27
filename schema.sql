@@ -122,4 +122,39 @@ CREATE TABLE IF NOT EXISTS driver_line_state (
   rich_menu_at TEXT NOT NULL DEFAULT ''
 );
 
+-- 線上申請（免費試用）：司機在官網 /signup 填的資料，管理者在後台建立司機或拒絕
+CREATE TABLE IF NOT EXISTS signup_applications (
+  id           TEXT PRIMARY KEY,
+  plan         TEXT NOT NULL,
+  brand        TEXT NOT NULL,
+  contact      TEXT NOT NULL,
+  phone        TEXT NOT NULL,
+  phone_digits TEXT NOT NULL,
+  city         TEXT NOT NULL DEFAULT '',
+  line_id      TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  status       TEXT NOT NULL DEFAULT 'new',  -- new／approved／rejected
+  driver_id    TEXT,
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_signup_status ON signup_applications (status, created_at);
+
+-- 付款紀錄（目前只有模擬付款 provider='mock'；之後接金流用同一張表）
+CREATE TABLE IF NOT EXISTS payments (
+  id           TEXT PRIMARY KEY,
+  driver_id    TEXT NOT NULL,
+  plan         TEXT NOT NULL,
+  months       INTEGER NOT NULL,
+  amount       INTEGER NOT NULL,
+  provider     TEXT NOT NULL,
+  token        TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending', -- pending／paid／failed／cancelled
+  provider_ref TEXT,
+  created_at   TEXT NOT NULL,
+  paid_at      TEXT,
+  updated_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_payments_driver ON payments (driver_id, created_at);
+
 INSERT OR IGNORE INTO drivers (id, status, created_at) VALUES ('felix', 'active', '2026-12-27T00:00:00Z');

@@ -48,7 +48,7 @@ async function login(sub){ adminSub = sub; let r = await call("/admin/login"); c
   const m = (r.headers.get("Set-Cookie") || "").match(/fs=[0-9a-f]+/); return m ? m[0] : null; }
 
 // ---- 路由與表單 ----
-let r = await call("/"); ok(r.status === 302 && r.headers.get("Location") === "/d/felix/", "/ redirects to /d/felix/");
+let r = await call("/?liff.state=%3Ftype%3Dhsr"); ok(r.status === 302 && r.headers.get("Location") === "/d/felix/?liff.state=%3Ftype%3Dhsr", "/ with LIFF params redirects to /d/felix/ (plain / is now the site on custom domains)");
 r = await call("/d/felix"); ok(r.status === 301, "/d/felix -> /d/felix/");
 r = await call("/d/felix/"); let html = await r.text();
 ok(r.status === 200 && html.includes('const API="/d/felix";') && html.includes('const LIFF_ID = "2013437791-xZNCtVXy";') && html.includes("<h1>Felix 多元計程車</h1>") && !html.includes("__BRAND__"), "felix form keeps old LIFF/brand via fallback");

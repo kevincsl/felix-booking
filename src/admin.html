@@ -195,6 +195,10 @@ const statBox=(n,label,flag)=>"<div class='stat'"+(flag?" style='cursor:pointer'
 let h="<h2>司機管理（管理者）</h2>"+(j.secretsKey?"":"<div class='card' style='background:#fff3e0'>Worker 還沒設定 SECRETS_KEY，暫時不能儲存司機的 LINE 設定。</div>")+
 (j.sharedLiff?"<div class='muted'>平台共用 LIFF：已設定（"+esc(j.sharedLiff.liffId)+"）。新司機只要填推播 token 和 channel secret。</div>":"<div class='card' style='background:#fff3e0'>還沒設定平台共用 LIFF（Worker 變數 SHARED_LOGIN_CHANNEL_ID、SHARED_LIFF_ID），新司機目前要填自己的 LIFF。</div>");
 h+="<div class='stats' style='flex-wrap:wrap'>"+statBox(st.total,"司機總數")+statBox(st.active,"開通中")+statBox(st.pending,"待開通")+statBox(st.newThisMonth,"本月新增")+statBox(st.nearLimit,"名額快滿","near_limit")+statBox(st.expiring,"7 天內到期","expiring")+statBox(st.expired,"已到期","expired")+statBox(st.overdue,"未繳費","overdue")+"</div>";
+if(j.signup&&j.signup!=="off"){const sr=await fetch("/admin/signups");const sj=await sr.json().catch(()=>({}));const sl=(sj.signups||[]).filter(x=>x.status==="new");
+h+="<div class='card' style='background:#eefaf2'><b>線上申請免費試用（"+num0(sl.length)+" 筆待處理）</b><div class='muted'>試用 "+num0(sj.trialMonths)+" 個月；建立司機後是「待開通」，到期日自動設好、繳費狀態為試用。</div>"+
+(sl.length?sl.map(a=>"<div style='margin-top:10px;border-top:1px solid #d9eadf;padding-top:8px'><b>"+esc(a.brand)+"</b>　"+esc(a.plan)+"　<span class='muted'>"+esc(a.id)+"・"+esc(String(a.createdAt||"").slice(0,16).replace("T"," "))+"</span><br>"+esc(a.contact)+"　"+esc(a.phone)+(a.city?"　"+esc(a.city):"")+(a.lineId?"　LINE "+esc(a.lineId):"")+(a.note?"<br><span class='muted'>"+esc(a.note)+"</span>":"")+
+"<br><input id='sg-"+esc(a.id)+"' placeholder='司機代號（小寫英文、數字、減號）' style='width:60%'> <button onclick=\"signupCreate('"+esc(a.id)+"')\">建立司機</button><button class='ghost' onclick=\"signupReject('"+esc(a.id)+"')\">不受理</button></div>").join(""):"<div class='muted' style='margin-top:6px'>目前沒有新申請</div>")+"</div>";}
 if(queue.length)h+="<div class='card' style='background:#fff8e6'><b>待開通佇列（"+queue.length+"）</b>"+queue.map(q=>"<div style='margin-top:6px'>"+esc(q.brand||q.id)+"（"+esc(q.id)+"）　<span class='muted'>"+esc(String(q.createdAt||"").slice(0,10))+"</span>　"+(q.ready?"<b style='color:#1e7d32'>設定齊全，可以開通</b> <button onclick=\"setDrvStatus('"+esc(q.id)+"','active')\">開通</button>":"<span class='muted'>還缺："+esc((q.missing||[]).join("、"))+"</span>")+"</div>").join("")+"</div>";
 h+="<div class='card'><input id='dq-q' placeholder='搜尋代號、品牌、聯絡人、電話' value='"+esc(DQS.q)+"' style='width:60%' onkeydown=\"if(event.key==='Enter')setDQ('q',this.value)\"> <button onclick=\"setDQ('q',document.getElementById('dq-q').value)\">搜尋</button><br>"+
 sel("f-status",DQS.status,[["","全部狀態"],["active","開通中"],["pending","待開通"],["suspended","已停用"]])+
@@ -224,6 +228,7 @@ LINE_FIELDS.map(f=>"<label>"+esc(f[1])+"　<span class='muted'>"+esc((d.line&&d.
 "<div style='margin-top:8px'>官方帳號："+(d.oa&&d.oa.name?esc(d.oa.name)+"（@"+esc(String(d.oa.basicId||"").replace(/^@/,""))+"）　<span class='muted'>驗證於 "+esc(String(d.oa.checkedAt).slice(0,16).replace("T"," "))+"</span>":"<span class='muted'>還沒驗證</span>")+
 "<br>預約圖文選單："+(d.oa&&d.oa.richMenu?"已由平台設定（"+esc(String(d.oa.richMenuAt).slice(0,10))+"）":"<span class='muted'>未設定</span>")+
 (d.menuLink?"<br><span class='muted'>選單連結："+esc(d.menuLink)+"</span>":"")+
+(j.payment?"<br><button class='ghost' onclick=\"payLink('"+esc(d.id)+"')\">產生付款連結"+(j.payment==="mock"?"（模擬）":"")+"</button><span id='pl-"+esc(d.id)+"' class='muted'></span>":"")+
 "<br><button class='ghost' onclick=\"oaCheck('"+esc(d.id)+"')\">驗證推播 token</button><button class='ghost' onclick=\"setupMenu('"+esc(d.id)+"')\">設定預約圖文選單</button></div>"+
 "<br><label>司機的後台 LINE userId（登入被拒時畫面上那串 U 開頭代碼）<br><input id='acct-"+esc(d.id)+"' style='width:100%'></label><br>"+
 "<button onclick=\"bindAcct('"+esc(d.id)+"',false)\">綁定</button><button class='ghost' onclick=\"bindAcct('"+esc(d.id)+"',true)\">移除</button></details></div>").join("")||"<div class='card'>沒有符合的司機</div>";
@@ -245,6 +250,14 @@ if(!r.ok){toast(j.message||j.error||"驗證失敗");return;}toast("token 有效�
 async function setupMenu(id){if(!await ask("這會把這位司機官方帳號的預設圖文選單換成「我要預約／我的預約」。司機在官方帳號後台自己做的選單會被蓋過。確定？"))return;
 const r=await fetch("/admin/drivers/"+id+"/richmenu",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json().catch(()=>({}));
 if(!r.ok){toast(j.message||j.error||"設定失敗");return;}toast("預約圖文選單已設定");showDashboard(true);}
+async function signupCreate(id){const v=document.getElementById("sg-"+id).value.trim().toLowerCase();if(!v){toast("請填司機代號");return;}
+const r=await fetch("/admin/signups/"+id+"/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({driverId:v})});const j=await r.json().catch(()=>({}));
+if(!r.ok){toast(j.message||j.error||"建立失敗");return;}toast("已建立 "+j.id+"，試用到 "+j.expiresOn);showDashboard(true);}
+async function signupReject(id){if(!await ask("這筆申請不受理？（不會通知對方，要聯絡請自己打電話或傳 LINE）"))return;
+const r=await fetch("/admin/signups/"+id+"/reject",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});if(r.ok){toast("已標為不受理");showDashboard(true);}else toast("失敗");}
+async function payLink(id){const r=await fetch("/admin/drivers/"+id+"/paylink",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({months:1})});const j=await r.json().catch(()=>({}));
+if(!r.ok){toast(j.message||j.error||"失敗");return;}const el=document.getElementById("pl-"+id);if(el)el.textContent="　"+j.plan+" "+j.months+" 個月 NT$"+j.amount+"："+j.url;
+try{await navigator.clipboard.writeText(j.url);toast("付款連結已複製");}catch(_){toast("付款連結已產生");}}
 function exportDrivers(){location.href="/admin/drivers/export?"+dqString({page:""});}
 function openDriver(id){sessionStorage.setItem("drv",id);load();}
 async function setDrvStatus(id,s){if(s==="suspended"&&!await ask("停用後，這位司機的客人就不能線上預約。確定停用 "+id+"？"))return;

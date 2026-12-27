@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>計程車熟客預約系統｜熟客用 LINE 自己預約，月租不抽成</title>
+<meta name="description" content="給計程車司機的熟客預約工具。客人從你的 LINE 官方帳號點「我要預約」，機場、高鐵、長程接送自己填；你在手機按確認就好。開通只要建官方帳號、傳邀請連結，其他我們代設定。月租制、不抽成。">
+<link rel="canonical" href="__ORIGIN__/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:site_name" content="計程車熟客預約系統">
+<meta property="og:title" content="計程車熟客預約系統｜熟客用 LINE 自己預約">
+<meta property="og:description" content="機場、高鐵、長程接送，熟客從你的 LINE 官方帳號自己預約，你按確認就好。月租不抽成。">
+<meta property="og:url" content="__ORIGIN__/">
+<meta property="og:image" content="__ORIGIN__/site/icon.png">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#8a6d3b">
+<link rel="icon" href="/site/icon.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{font-family:-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#fdf8ee;color:#2b2418;font-size:18px;line-height:1.75}
+a{color:inherit}
+.wrap{max-width:960px;margin:0 auto;padding:0 20px}
+header.top{position:sticky;top:0;z-index:10;background:rgba(253,248,238,.95);backdrop-filter:blur(6px);border-bottom:1px solid #eadfca}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:60px}
+.logo{font-weight:800;font-size:19px;text-decoration:none;display:flex;align-items:center;gap:8px}
+.logo span{display:inline-block;width:30px;height:30px;border-radius:9px;background:#8a6d3b;color:#fff;text-align:center;line-height:30px;font-size:16px}
+.btn{display:inline-block;padding:14px 22px;border-radius:14px;font-weight:800;font-size:18px;text-decoration:none;text-align:center;border:0;cursor:pointer}
+.btn.small{padding:8px 14px;font-size:16px;border-radius:10px}
+.btn.green{background:#06c755;color:#fff}
+.btn.brown{background:#8a6d3b;color:#fff}
+.btn.line{background:#fff;color:#7a5c2e;border:2px solid #8a6d3b}
+.hero{padding:36px 0 28px}
+.hero .grid{display:grid;gap:24px;align-items:center}
+.hero h1{font-size:34px;line-height:1.35;letter-spacing:.5px}
+.hero h1 em{font-style:normal;color:#0a9f47}
+.hero p.lead{font-size:20px;color:#5b4c33;margin:14px 0 22px}
+.hero .cta{display:flex;flex-wrap:wrap;gap:12px}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.badges b{background:#fff;border:1px solid #eadfca;border-radius:999px;padding:4px 12px;font-size:15px;color:#6e5a37}
+section{padding:40px 0}
+section.alt{background:#fff}
+h2{font-size:28px;line-height:1.4;margin-bottom:8px}
+.sub{color:#7a6a4d;margin-bottom:24px}
+.steps{display:grid;gap:16px;counter-reset:s}
+.step{background:#fff;border:2px solid #eadfca;border-radius:18px;padding:18px 18px 18px 74px;position:relative;min-height:84px}
+section.alt .step{background:#fdf8ee}
+.step::before{counter-increment:s;content:counter(s);position:absolute;left:18px;top:18px;width:42px;height:42px;border-radius:50%;background:#8a6d3b;color:#fff;font-weight:800;font-size:22px;text-align:center;line-height:42px}
+.step h3{font-size:20px}
+.step p{color:#5b4c33}
+.feat{display:grid;gap:14px}
+.card{background:#fff;border:2px solid #eadfca;border-radius:18px;padding:18px}
+section.alt .card{background:#fdf8ee}
+.card .ic{font-size:30px;line-height:1}
+.card h3{font-size:20px;margin:8px 0 4px}
+.card p{color:#5b4c33;font-size:17px}
+.plans{display:grid;gap:14px}
+.plan{background:#fff;border:2px solid #eadfca;border-radius:20px;padding:22px;text-align:center}
+.plan.hot{border-color:#06c755;box-shadow:0 6px 18px rgba(6,199,85,.15)}
+.plan h3{font-size:22px}
+.plan .price{font-size:40px;font-weight:900;color:#2b2418;margin:6px 0}
+.plan .price small{font-size:18px;font-weight:700;color:#7a6a4d}
+.plan .cap{font-size:19px;color:#5b4c33}
+.plan .tag{display:inline-block;background:#06c755;color:#fff;border-radius:999px;padding:2px 12px;font-size:14px;font-weight:800;margin-bottom:6px}
+.note{background:#fff8e6;border:1px dashed #d9b86c;border-radius:14px;padding:14px 16px;margin-top:18px;font-size:16px;color:#6e5a37}
+details{background:#fff;border:2px solid #eadfca;border-radius:16px;margin-bottom:12px}
+section.alt details{background:#fdf8ee}
+summary{cursor:pointer;padding:16px 18px;font-weight:800;font-size:19px;list-style:none;position:relative;padding-right:44px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"＋";position:absolute;right:18px;top:15px;color:#8a6d3b}
+details[open] summary::after{content:"－"}
+details p{padding:0 18px 16px;color:#5b4c33}
+.bigcta{background:#8a6d3b;color:#fff;border-radius:24px;padding:28px 22px;text-align:center}
+.bigcta h2{color:#fff}
+.bigcta p{color:#f3e7cf;margin-bottom:18px}
+.bigcta .btn.line{border-color:#fff}
+footer{padding:28px 0 calc(28px + env(safe-area-inset-bottom));color:#7a6a4d;font-size:15px;text-align:center}
+footer a{margin:0 8px}
+svg{max-width:100%;height:auto;display:block}
+@media(min-width:760px){
+  body{font-size:19px}
+  .hero{padding:56px 0 40px}
+  .hero .grid{grid-template-columns:1.1fr 1fr}
+  .hero h1{font-size:44px}
+  .steps.three{grid-template-columns:repeat(3,1fr)}
+  .steps.three .step{padding:70px 18px 18px}
+  .feat{grid-template-columns:repeat(3,1fr)}
+  .plans{grid-template-columns:repeat(3,1fr)}
+  h2{font-size:32px}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="/"><span>熟</span>計程車熟客預約系統</a>
+  <a class="btn small brown" href="/admin">司機登入</a>
+</div></header>
+
+<main>
+<div class="hero"><div class="wrap grid">
+  <div>
+    <h1>熟客用 LINE<br><em>自己預約</em>，<br>你專心開車。</h1>
+    <p class="lead">機場、高鐵、長程接送，客人從你的 LINE 官方帳號點「我要預約」自己填，你在手機按確認就好。</p>
+    <div class="cta">
+      <a class="btn green need-signup" href="/signup">免費試用 3 個月</a>
+      <a class="btn line" href="#join">怎麼開通</a>
+      </div>
+    <p style="margin-top:12px"><a href="/admin" style="color:#7a5c2e;font-weight:700">已經開通？司機後台登入 →</a></p>
+    <div class="badges"><b>前 3 個月免費</b><b>月租制・不抽成</b><b>通知用你自己的官方帳號發</b><b>客人不用下載 App</b></div>
+  </div>
+  <div aria-hidden="true">
+    <svg viewBox="0 0 460 300" role="img">
+      <ellipse cx="230" cy="262" rx="200" ry="14" fill="#eadfca"/>
+      <path d="M40 220c0-18 8-30 26-36l52-14 46-44c10-9 22-14 36-14h104c14 0 26 5 35 15l40 44 34 8c16 4 27 18 27 35v14c0 8-6 14-14 14H54c-8 0-14-6-14-14z" fill="#fff" stroke="#3a3022" stroke-width="5" stroke-linejoin="round"/>
+      <path d="M134 168l38-36c7-7 16-10 26-10h44v46z" fill="#cfe6f5" stroke="#3a3022" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M258 122h40c10 0 19 4 25 11l32 35h-97z" fill="#cfe6f5" stroke="#3a3022" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M44 214h388" stroke="#d9cdb4" stroke-width="4"/>
+      <rect x="388" y="184" width="26" height="12" rx="5" fill="#ffd36b" stroke="#3a3022" stroke-width="3"/>
+      <rect x="48" y="190" width="18" height="10" rx="4" fill="#f08a6b" stroke="#3a3022" stroke-width="3"/>
+      <rect x="196" y="98" width="62" height="14" rx="5" fill="#3a3022"/>
+      <circle cx="128" cy="236" r="34" fill="#3a3022"/><circle cx="128" cy="236" r="14" fill="#cfc4ae"/>
+      <circle cx="346" cy="236" r="34" fill="#3a3022"/><circle cx="346" cy="236" r="14" fill="#cfc4ae"/>
+      <g transform="translate(300 18)">
+        <rect width="140" height="78" rx="16" fill="#06c755"/>
+        <path d="M30 78l-6 18 22-18z" fill="#06c755"/>
+        <text x="70" y="34" text-anchor="middle" font-size="19" font-weight="800" fill="#fff">預約確認 ✓</text>
+        <text x="70" y="60" text-anchor="middle" font-size="15" fill="#eafff2">明早 06:30 接機</text>
+      </g>
+      <g transform="translate(16 26)">
+        <rect width="118" height="56" rx="14" fill="#fff" stroke="#eadfca" stroke-width="3"/>
+        <text x="59" y="35" text-anchor="middle" font-size="17" font-weight="800" fill="#7a5c2e">我要預約</text>
+      </g>
+    </svg>
+  </div>
+</div></div>
+
+<section class="alt" id="how"><div class="wrap">
+  <h2>客人怎麼預約</h2>
+  <p class="sub">客人只要會用 LINE 就會用，不用下載 App、不用註冊。</p>
+  <div class="steps three">
+    <div class="step"><h3>加你的官方帳號好友</h3><p>把官方帳號的 QR code 貼在車上或傳給熟客，掃了就加。</p></div>
+    <div class="step"><h3>點選單「我要預約」</h3><p>選機場、高鐵或長程，填時間、地址（可以點地圖）、人數行李、電話，送出。</p></div>
+    <div class="step"><h3>收到你的確認卡片</h3><p>你按確認，客人馬上收到確認訊息。要查或取消，點「我的預約」。</p></div>
+  </div>
+</div></section>
+
+<section id="join"><div class="wrap">
+  <h2>司機開通只要兩步</h2>
+  <p class="sub">不用懂電腦，其他設定我們代辦，大約 10–15 分鐘。</p>
+  <div class="steps">
+    <div class="step"><h3>建立 LINE 官方帳號</h3><p>用手機下載「LINE 官方帳號」App，建一個帳號，名稱用你自己的品牌，例如「阿明多元計程車」。</p></div>
+    <div class="step"><h3>傳管理員邀請連結給我們</h3><p>在 App 裡：帳號設定 → 權限管理 → 新增成員 → 選「管理員」，把產生的邀請連結傳給我們（連結 24 小時內有效）。</p></div>
+  </div>
+  <div class="note">設定完成後，我們會把權限降成「操作人員」，只用來維護預約系統，不代你回覆客人、不代接單，你隨時可以在 App 裡把我們移除。</div>
+  <p style="margin-top:18px"><a class="btn green need-signup" href="/signup">線上申請免費試用</a> <a class="btn line need-contact" href="__CONTACT_URL__" rel="noopener">聯絡我們</a></p>
+</div></section>
+
+<section class="alt" id="features"><div class="wrap">
+  <h2>系統幫你做的事</h2>
+  <p class="sub">把你平常在 LINE 一則一則回、記在腦子裡的事，交給系統。</p>
+  <div class="feat">
+    <div class="card"><div class="ic">🕒</div><h3>時間衝突自動婉拒</h3><p>跟已接的行程撞時間，系統直接請客人改時段，不會重複接單。</p></div>
+    <div class="card"><div class="ic">✅</div><h3>一鍵確認卡片</h3><p>你在後台按「確認接單」，客人收到整齊的確認訊息，時間地點都寫清楚。</p></div>
+    <div class="card"><div class="ic">📋</div><h3>熟客管理</h3><p>客人清單、稱呼、備註都記著，下次一看就知道是誰。</p></div>
+    <div class="card"><div class="ic">🚫</div><h3>黑名單</h3><p>不想再載的客人加進黑名單，他就不能再線上預約。</p></div>
+    <div class="card"><div class="ic">🧊</div><h3>取消太多次自動凍結</h3><p>客人取消滿 3 次，凍結 14 天不能預約；出發前 30 分鐘內要取消，得打電話給你。</p></div>
+    <div class="card"><div class="ic">🗺️</div><h3>行程一眼看清楚</h3><p>待接單用長條圖排好，點訂單就有導航按鈕，出發前不手忙腳亂。</p></div>
+  </div>
+</div></section>
+
+<section id="price"><div class="wrap">
+  <h2>收費方案</h2>
+  <p class="sub">前 3 個月免費試用，之後月租制、不抽成。方案差別只在你能服務多少位熟客，月租價格即將公布。</p>
+  <div class="plans">
+    <div class="plan"><h3>Lite</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 99 位</div><div class="cap">月租即將公布</div><a class="btn line small need-signup" href="/signup?plan=Lite" style="margin-top:10px">試用這個方案</a></div>
+    <div class="plan hot"><h3>Plus</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 299 位</div><div class="cap">月租即將公布</div><a class="btn green small need-signup" href="/signup?plan=Plus" style="margin-top:10px">試用這個方案</a></div>
+    <div class="plan"><h3>Pro</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 1,000 位</div><div class="cap">月租即將公布</div><a class="btn line small need-signup" href="/signup?plan=Pro" style="margin-top:10px">試用這個方案</a></div>
+  </div>
+  <div class="note">前 3 個月免費試用，試用期間不收費；試用結束前會先公布月租價格，由你決定要不要續用，不會自動扣款。LINE 官方帳號本身的訊息費用由你的官方帳號負擔，輕用量通常在免費額度內。</div>
+</div></section>
+
+<section class="alt" id="faq"><div class="wrap">
+  <h2>常見問題</h2>
+  <p class="sub">我們把會影響你決定的事都先講清楚。</p>
+  <details><summary>我不太會用電腦，可以嗎？</summary><p>可以。你只要用手機建官方帳號、傳邀請連結，預約表單、選單、通知都由我們設定。之後每天用手機打開後台按確認就好。</p></details>
+  <details><summary>你們拿到管理員權限，會看我的客人訊息、替我回覆嗎？</summary><p>我們的權限只用來設定預約系統，不代你回覆客人、不代接單。設定完成後會降成「操作人員」權限；要跟你說實話的是，這個權限在 LINE 上仍然看得到一對一對話。你隨時可以在官方帳號 App 裡把我們移除。</p></details>
+  <details><summary>通知訊息是用誰的名義發的？</summary><p>預約表單和確認訊息都用你自己的官方帳號、你的品牌名稱發出。客人面對的是你，載客的服務也由你負責。</p></details>
+  <details><summary>不想用了怎麼辦？</summary><p>通知我們停用即可，官方帳號還是你的。要先提醒你：開通時，你官方帳號的 Messaging API 會接到平台的服務提供者（Provider），LINE 規定選了不能改，所以離開後這個官方帳號不能再接其他預約系統。開通前請先想好。</p></details>
+  <details><summary>我的官方帳號已經接過別的系統了？</summary><p>如果你的官方帳號已經開過 Messaging API，就沒辦法直接照上面的方式開通。請先跟我們討論，我們會說明可以怎麼做。</p></details>
+  <details><summary>免費試用要先綁信用卡或付款嗎？</summary><p>不用。試用 3 個月期間不收任何費用，試用期滿要不要續用，你再決定。</p></details>
+  <details><summary>客人要下載什麼嗎？</summary><p>不用。客人在 LINE 裡點你的選單就能預約，查詢和取消也都在 LINE 裡。</p></details>
+  <details><summary>訂單紀錄會保存多久？</summary><p>訂單保存 2 年，你可以在後台匯出。</p></details>
+  <details><summary>熟客位數用完了怎麼辦？</summary><p>「熟客位數」是能跟你預約的客人人數。不夠用時，換到人數更多的方案就好。</p></details>
+</div></section>
+
+<section><div class="wrap">
+  <div class="bigcta">
+    <h2>讓熟客自己約，你專心開車</h2>
+    <p>前 3 個月免費試用；已經開通的司機，從這裡用 LINE 登入後台。</p>
+    <a class="btn line" href="/admin" style="background:transparent;color:#fff">司機後台登入</a>
+    <a class="btn green need-signup" href="/signup" style="margin-left:8px">申請免費試用</a>
+  </div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <p><a href="#how">客人怎麼預約</a><a href="#join">怎麼開通</a><a href="#price">收費</a><a href="#faq">常見問題</a><a href="/admin">司機登入</a></p>
+  <p style="margin-top:8px">計程車熟客預約系統</p>
+</div></footer>
+</body>
+</html>

@@ -7,6 +7,10 @@ const ADMIN_PAGE_B64="@@ADMIN_B64@@";
 const ADMIN_PAGE=new TextDecoder().decode(Uint8Array.from(atob(ADMIN_PAGE_B64),c=>c.charCodeAt(0)));
 const ICON_B64="@@ICON_B64@@";
 const RICHMENU_B64="@@RICHMENU_B64@@"; // 預設圖文選單圖片 2500x843
+const SITE_B64="@@SITE_B64@@"; // 官網首頁 src/site.html
+const SITE_PAGE=new TextDecoder().decode(Uint8Array.from(atob(SITE_B64),c=>c.charCodeAt(0)));
+const SIGNUP_B64="@@SIGNUP_B64@@"; // 線上申請頁 src/signup.html
+const SIGNUP_PAGE=new TextDecoder().decode(Uint8Array.from(atob(SIGNUP_B64),c=>c.charCodeAt(0)));
 const CLIENT_ID = "2013437791";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -745,7 +749,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
       .map(d => ({ id: d.id, brand: d.brand, createdAt: d.createdAt, ready: d.ready, missing: d.missing }));
     const cities = [...new Set(all.map(d => d.city).filter(Boolean))].sort();
     return ajson({ drivers: list.slice((page - 1) * size, page * size), total: list.length, page, pages, size, stats, queue, cities,
-      secretsKey: !!env.SECRETS_KEY, dataMode: dataMode(env), felixFallback: felixFallbackOn(env), sharedLiff: sharedLiff(env) });
+      secretsKey: !!env.SECRETS_KEY, dataMode: dataMode(env), felixFallback: felixFallbackOn(env), sharedLiff: sharedLiff(env), signup: signupMode(env), payment: payProvider(env) ? payProvider(env).name : "" });
   }
   // 批次：改等級／改狀態，一次最多 100 位
   if (p === "/admin/drivers/batch" && req.method === "POST") {
@@ -786,7 +790,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     await audit(platform, { action: "driver_create", actor: auth.sub, driverId: id });
     return ajson({ ok: true, id });
   }
-  const m = p.match(/^\/admin\/drivers\/([a-z0-9-]+)\/(status|tier|line|accounts|profile|oa-check|richmenu)$/);
+  const m = p.match(/^\/admin\/drivers\/([a-z0-9-]+)\/(status|tier|line|accounts|profile|oa-check|richmenu|paylink)$/);
   if (!m || req.method !== "POST") return ajson({ error: "not found" }, 404);
   const id = m[1];
   if (!await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "not found" }, 404);
@@ -819,6 +823,19 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     await profileStmt(DB, id, merged, now).run();
     await audit(platform, { action: "driver_profile", actor: auth.sub, driverId: id, fields: Object.keys(body).filter(k => PROFILE_KEYS.includes(k)) });
     return ajson({ ok: true });
+  }
+  // 產生付款連結（給司機續用付費；目前只有模擬付款）
+  if (m[2] === "paylink") {
+    const prov = payProvider(env);
+    if (!prov) return ajson({ error: "no_payment", message: "還沒設定付款方式（測試時 Worker 變數 SIGNUP 設 mock）" }, 400);
+    const s = await DB.prepare("SELECT data FROM driver_settings WHERE driver_id=?").bind(id).first();
+    const tier = tierOf(s ? JSON.parse(s.data || "{}") : {});
+    const plan = PLANS[body.plan] ? body.plan : tier, months = Math.min(12, Math.max(1, Math.floor(Number(body.months)) || 1));
+    const pay = { id: "P" + randToken(6), token: randToken(16), driver_id: id, plan, months, amount: PLANS[plan].price * months };
+    await DB.prepare("INSERT INTO payments (id,driver_id,plan,months,amount,provider,token,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)")
+      .bind(pay.id, id, plan, months, pay.amount, prov.name, pay.token, now, now).run();
+    await audit(platform, { action: "payment_link", actor: auth.sub, driverId: id, paymentId: pay.id, amount: pay.amount, provider: prov.name });
+    return ajson({ ok: true, id: pay.id, url: prov.checkoutUrl(pay, url), amount: pay.amount, plan, months, provider: prov.name });
   }
   if (m[2] === "oa-check" || m[2] === "richmenu") {
     const drv = await loadDriver(env, id);
@@ -925,6 +942,170 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     me: { role: auth.role, name: auth.name || "", via: auth.via || "line" }, dataMode: store.mode, d1Bound: !!env.DB });
 }
 
+// ---------- 線上申請（免費試用）與付款 ----------
+// Worker 變數 SIGNUP：off（預設，不開放）／mock（開放申請，付款用模擬，不會扣款）。
+// 之後接真金流：加 PAYMENT_PROVIDERS 裡的一家（例如綠界信用卡定期定額），設 PAYMENT_PROVIDER。
+const PLANS = { Lite: { price: 99 }, Plus: { price: 299 }, Pro: { price: 699 } }; // 每月價格（預定方案，收費定案後改這裡）
+const TRIAL_MONTHS = 3; // 免費試用月數
+const signupMode = env => String(env.SIGNUP || "").toLowerCase() === "mock" ? "mock" : "off";
+const PAYMENT_PROVIDERS = {
+  // 模擬付款：付款頁兩個按鈕「模擬付款成功／失敗」，不會連到任何金流、不會扣款
+  mock: { label: "模擬付款（測試，不會扣款）", checkoutUrl: (pay, url) => url.origin + "/pay/" + pay.id + "?t=" + pay.token },
+  // ecpay: 綠界信用卡定期定額（還沒寫）。checkoutUrl 改成回傳自動送出的 AioCheckOut 表單頁（PeriodAmount、PeriodType=M、Frequency=1、
+  //   ExecTimes、PeriodReturnURL=/pay/notify/ecpay）；/pay/notify/ecpay 驗 CheckMacValue、確認沒處理過、RtnCode=1 才延長，回 "1|OK"。
+};
+function payProvider(env) {
+  const name = String(env.PAYMENT_PROVIDER || (signupMode(env) === "mock" ? "mock" : "")).toLowerCase();
+  if (name === "mock" && signupMode(env) !== "mock") return null; // 模擬付款只在 SIGNUP=mock 時能用
+  return PAYMENT_PROVIDERS[name] ? { name, ...PAYMENT_PROVIDERS[name] } : null;
+}
+// 台灣日期 YYYY-MM-DD 加 n 個月（月底自動退到該月最後一天）
+function addMonths(ymd, n) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10);
+}
+// 對外頁面不顯示價格（收費未定案）；PLANS 的價格只給後台模擬付款用
+const plansList = () => Object.keys(PLANS).map(id => ({ id, limit: TIER_LIMIT[id] }));
+function renderSignup(env) {
+  const html = SIGNUP_PAGE.replace("__PLANS__", JSON.stringify(plansList()).replace(/</g, "\\u003c")).replace("__TRIAL__", String(TRIAL_MONTHS));
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff" } });
+}
+const clip = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, n);
+async function signupApply(req, env, url) {
+  if (signupMode(env) === "off" || !env.DB) return json({ error: "closed", message: "線上申請還沒開放" }, 404);
+  const o = req.headers.get("Origin"); if (o && o !== url.origin) return json({ error: "bad origin" }, 403);
+  const b = await req.json().catch(() => null);
+  if (!b || typeof b !== "object") return json({ error: "bad_input", message: "資料不完整" }, 400);
+  if (b.website) return json({ ok: true, id: "S-" + randToken(4) }); // 機器人欄位：假裝成功，不寫入
+  const plan = String(b.plan || ""), brand = clip(b.brand, 30), contact = clip(b.contact, 30), phone = clip(b.phone, 20), city = clip(b.city, 10), lineId = clip(b.lineId, 30), note = clip(b.note, 200);
+  const digits = phone.replace(/\D/g, "");
+  if (!PLANS[plan]) return json({ error: "bad_input", message: "請選方案" }, 400);
+  if (brand.length < 2) return json({ error: "bad_input", message: "請填品牌名稱" }, 400);
+  if (!contact) return json({ error: "bad_input", message: "請填稱呼" }, 400);
+  if (!/^[0-9+\-() ]{9,20}$/.test(phone) || digits.length < 9 || digits.length > 10) return json({ error: "bad_input", message: "手機格式不正確" }, 400);
+  if (b.agree !== true) return json({ error: "bad_input", message: "請勾選確認" }, 400);
+  // 同一個 IP 一小時最多 5 筆
+  const ip = req.headers.get("CF-Connecting-IP") || "";
+  const rk = "signup-rl:" + (await sha256hex("signup:" + ip)).slice(0, 24) + ":" + Math.floor(Date.now() / 3600000);
+  const cnt = Number(await env.BOOKINGS.get(rk)) || 0;
+  if (cnt >= 5) return json({ error: "too_many", message: "送出太多次了，請稍後再試" }, 429);
+  await env.BOOKINGS.put(rk, String(cnt + 1), { expirationTtl: 3700 });
+  // 同一支手機 24 小時內已有待處理的申請，就沿用那一筆
+  const since = new Date(Date.now() - 86400000).toISOString();
+  const dup = await env.DB.prepare("SELECT id FROM signup_applications WHERE phone_digits=? AND status='new' AND created_at>?").bind(digits, since).first();
+  if (dup) return json({ ok: true, id: dup.id, trialMonths: TRIAL_MONTHS });
+  const id = "S" + twDate(new Date()).replace(/-/g, "").slice(2) + "-" + randToken(3).toUpperCase();
+  const now = new Date().toISOString();
+  await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'new',?,?)`)
+    .bind(id, plan, brand, contact, phone, digits, city, lineId, note, now, now).run();
+  return json({ ok: true, id, trialMonths: TRIAL_MONTHS });
+}
+
+// 管理者：線上申請清單、從申請建立司機、拒絕
+async function handleSignupAdmin(req, env, url, auth, platform) {
+  const p = url.pathname;
+  if (!p.startsWith("/admin/signups")) return null;
+  if (auth.role !== "admin") return ajson({ error: "forbidden" }, 403);
+  if (!env.DB) return ajson({ error: "no_d1", message: "需要 D1" }, 400);
+  const DB = env.DB, now = new Date().toISOString();
+  if (p === "/admin/signups" && req.method === "GET") {
+    const { results } = await DB.prepare("SELECT id,plan,brand,contact,phone,city,line_id,note,status,driver_id,created_at FROM signup_applications ORDER BY created_at DESC LIMIT 200").all();
+    return ajson({ signups: results.map(r => ({ id: r.id, plan: r.plan, brand: r.brand, contact: r.contact, phone: r.phone, city: r.city, lineId: r.line_id, note: r.note, status: r.status, driverId: r.driver_id, createdAt: r.created_at })),
+      open: results.filter(r => r.status === "new").length, mode: signupMode(env), trialMonths: TRIAL_MONTHS, payment: payProvider(env) ? payProvider(env).name : "" });
+  }
+  const m = p.match(/^\/admin\/signups\/([A-Za-z0-9-]{4,40})\/(create|reject)$/);
+  if (!m || req.method !== "POST") return ajson({ error: "not found" }, 404);
+  const app = await DB.prepare("SELECT * FROM signup_applications WHERE id=?").bind(m[1]).first();
+  if (!app) return ajson({ error: "not found" }, 404);
+  if (app.status !== "new") return ajson({ error: "done", message: "這筆申請已經處理過了" }, 409);
+  const body = await req.json().catch(() => ({}));
+  if (m[2] === "reject") {
+    await DB.prepare("UPDATE signup_applications SET status='rejected',updated_at=? WHERE id=?").bind(now, app.id).run();
+    await audit(platform, { action: "signup_reject", actor: auth.sub, signupId: app.id });
+    return ajson({ ok: true });
+  }
+  const id = String(body.driverId || "").trim().toLowerCase();
+  if (!DRIVER_ID_RE.test(id)) return ajson({ error: "bad_id", message: "司機代號只能用小寫英文、數字、減號，2～32 字" }, 400);
+  if (await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "exists", message: "這個代號已經有人用了" }, 409);
+  const prof = { contact: app.contact, phone: app.phone, city: app.city, billing: "trial", expiresOn: addMonths(twDate(new Date()), TRIAL_MONTHS),
+    note: ("線上申請 " + app.id + (app.line_id ? "，LINE ID " + app.line_id : "") + (app.note ? "，" + app.note : "")).slice(0, 200) };
+  const tier = PLANS[app.plan] ? app.plan : "Lite";
+  await DB.batch([
+    DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
+    DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand }), now),
+    profileStmt(DB, id, prof, now),
+    DB.prepare("UPDATE signup_applications SET status='approved',driver_id=?,updated_at=? WHERE id=? AND status='new'").bind(id, now, app.id),
+  ]);
+  await audit(platform, { action: "signup_create_driver", actor: auth.sub, driverId: id, signupId: app.id, tier });
+  return ajson({ ok: true, id, expiresOn: prof.expiresOn });
+}
+
+// 付款頁（目前只有模擬付款）
+async function handlePay(req, env, url) {
+  const p = url.pathname, DB = env.DB;
+  if (p.startsWith("/pay/notify/")) return new Response("not configured", { status: 404 }); // 真金流回呼之後接在這裡
+  const m = p.match(/^\/pay\/([A-Za-z0-9-]{6,40})(\/mock)?$/);
+  if (!m || !DB) return null;
+  const pay = await DB.prepare("SELECT * FROM payments WHERE id=?").bind(m[1]).first();
+  const token = req.method === "GET" ? (url.searchParams.get("t") || "") : String(((await req.clone().json().catch(() => ({}))) || {}).t || "");
+  if (!pay || !token || !(await safeEqual(token, pay.token))) return m[2] ? json({ error: "not found" }, 404) : htmlMsg("找不到這筆付款", "<p>連結可能打錯或已失效。</p>", 404, "");
+  const drv = await DB.prepare("SELECT s.data FROM driver_settings s WHERE s.driver_id=?").bind(pay.driver_id).first();
+  const brand = drv ? (JSON.parse(drv.data || "{}").brand || pay.driver_id) : pay.driver_id;
+  if (req.method === "GET" && !m[2]) {
+    const st = { pending: "待付款", paid: "已付款", failed: "付款失敗", cancelled: "已取消" }[pay.status] || pay.status;
+    const mock = pay.provider === "mock" && pay.status === "pending" && payProvider(env) && payProvider(env).name === "mock";
+    const body = `<p>${escHtml(brand)}　${escHtml(pay.plan)} 方案　${escHtml(pay.months)} 個月</p><p style="font-size:28px;font-weight:800">NT$ ${escHtml(pay.amount)}</p><p>狀態：<b id="st">${escHtml(st)}</b></p>` +
+      (mock ? `<p style="background:#fff3e0;padding:10px;border-radius:10px">測試模式：這是模擬付款，不會扣款，也不會連到任何金流。</p>
+<p><button onclick="go('paid')" style="padding:14px 20px;font-size:18px;background:#06c755;color:#fff;border:0;border-radius:12px">模擬付款成功</button>
+<button onclick="go('failed')" style="padding:14px 20px;font-size:18px;margin-left:8px;border-radius:12px">模擬付款失敗</button></p>
+<script>async function go(r){const x=await fetch(location.pathname+"/mock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({t:new URLSearchParams(location.search).get("t"),result:r})});const j=await x.json().catch(()=>({}));if(x.ok)location.reload();else alert(j.message||"失敗");}</script>` : "");
+    return htmlMsg("付款", body, 200, "");
+  }
+  if (req.method === "POST" && m[2]) {
+    const prov = payProvider(env);
+    if (!prov || prov.name !== "mock" || pay.provider !== "mock") return json({ error: "not_mock", message: "這筆付款不能用模擬付款" }, 400);
+    if (pay.status !== "pending") return json({ error: "done", message: "這筆付款已經處理過了" }, 409);
+    const b = await req.json().catch(() => ({}));
+    const now = new Date().toISOString();
+    if (b.result === "failed") { await DB.prepare("UPDATE payments SET status='failed',updated_at=? WHERE id=? AND status='pending'").bind(now, pay.id).run(); return json({ ok: true, status: "failed" }); }
+    if (b.result !== "paid") return json({ error: "bad_input" }, 400);
+    const r = await DB.prepare("UPDATE payments SET status='paid',provider_ref=?,paid_at=?,updated_at=? WHERE id=? AND status='pending'").bind("MOCK-" + randToken(4), now, now, pay.id).run();
+    if (!r.meta || !r.meta.changes) return json({ error: "done", message: "這筆付款已經處理過了" }, 409);
+    await markPaid(env, pay, now);
+    return json({ ok: true, status: "paid" });
+  }
+  return json({ error: "not found" }, 404);
+}
+// 付款成功：到期日從「今天」和「原到期日」較晚的那天往後延 months 個月，繳費狀態改已繳，等級改成付款的方案
+async function markPaid(env, pay, now) {
+  const DB = env.DB, today = twDate(new Date());
+  const cur = await DB.prepare("SELECT * FROM driver_profile WHERE driver_id=?").bind(pay.driver_id).first() || {};
+  const base = cur.expires_on && cur.expires_on > today ? cur.expires_on : today;
+  const prof = { contact: cur.contact || "", phone: cur.phone || "", city: cur.city || "", note: cur.note || "", billing: "paid", expiresOn: addMonths(base, Number(pay.months) || 1) };
+  const s = await DB.prepare("SELECT data FROM driver_settings WHERE driver_id=?").bind(pay.driver_id).first();
+  const st = s ? JSON.parse(s.data || "{}") : {}; if (PLANS[pay.plan]) st.tier = pay.plan;
+  await DB.batch([profileStmt(DB, pay.driver_id, prof, now), DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(pay.driver_id, JSON.stringify(st), now)]);
+  await audit(makeStore(env, DRIVER_ID), { action: "payment_paid", actor: "payment:" + pay.provider, driverId: pay.driver_id, paymentId: pay.id, amount: pay.amount, months: pay.months });
+}
+
+// ---------- 官網（根路徑） ----------
+// 舊網址 *.workers.dev 根路徑是 Felix 原本 LIFF 的入口，照舊導向 /d/felix/；Worker 變數 SITE="off" 可整個關掉官網（回到舊行為）
+const LIFF_ROOT_KEYS = ["liff.state", "liff.referrer", "liffClientId", "liffRedirectUri", "type", "code", "state"];
+const siteHost = (env, url) => String(env.SITE || "").toLowerCase() !== "off" && !url.hostname.endsWith(".workers.dev");
+const siteOn = (env, url) => siteHost(env, url) && !LIFF_ROOT_KEYS.some(k => url.searchParams.has(k));
+function contactUrl(env) {
+  const c = String(env.SITE_CONTACT_URL || "").trim();
+  try { const u = new URL(c); return u.protocol === "https:" && !u.username && !u.password ? u.href : ""; } catch (e) { return ""; }
+}
+function renderSite(env, url, head) {
+  const c = contactUrl(env);
+  let html = SITE_PAGE.split("__ORIGIN__").join(escHtml(url.origin)).split("__CONTACT_URL__").join(escHtml(c || "#join"));
+  if (!c) html = html.replace("</style>", ".need-contact{display:none!important}</style>");
+  if (signupMode(env) === "off" || !env.DB) html = html.replace("</style>", ".need-signup{display:none!important}</style>");
+  return new Response(head ? null : html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public,max-age=300", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "strict-origin-when-cross-origin" } });
+}
+
 // 共用 LIFF 第一次開啟時帶 liff.state（例如 /wang?tab=mine），轉到 /d/wang/?tab=mine；網址的 # 片段瀏覽器會自動帶著
 function sharedEntry(url) {
   const st = url.searchParams.get("liff.state") || "";
@@ -942,8 +1123,18 @@ export default {
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     const p = url.pathname;
-    // 舊網址導向 Felix 的新網址
-    if (req.method === "GET" && (p === "/" || p === "/index.html")) return new Response(null, { status: 302, headers: { Location: "/d/" + DRIVER_ID + "/" + url.search, "Cache-Control": "no-store" } });
+    // 根路徑：自訂網域（driver.mirai.tw）顯示官網；舊 workers.dev 網址與 LIFF 帶參數開啟時照舊導向 Felix 表單
+    if ((req.method === "GET" || req.method === "HEAD") && (p === "/" || p === "/index.html")) {
+      if (siteOn(env, url)) return renderSite(env, url, req.method === "HEAD");
+      return new Response(null, { status: 302, headers: { Location: "/d/" + DRIVER_ID + "/" + url.search, "Cache-Control": "no-store" } });
+    }
+    if (req.method === "GET" && p === "/site/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
+    if (req.method === "GET" && p === "/robots.txt") return new Response("User-agent: *\nAllow: /$\nDisallow: /admin\nDisallow: /d/\nDisallow: /bookings\nDisallow: /pay/\nDisallow: /signup\n" + (siteHost(env, url) ? "Sitemap: " + url.origin + "/sitemap.xml\n" : ""), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public,max-age=3600" } });
+    if (req.method === "GET" && p === "/sitemap.xml" && siteHost(env, url)) return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + url.origin + '/</loc></url></urlset>\n', { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public,max-age=3600" } });
+    // ---- 線上申請（免費試用）與付款 ----
+    if (req.method === "GET" && (p === "/signup" || p === "/signup/")) return signupMode(env) === "off" || !siteHost(env, url) ? htmlMsg("線上申請還沒開放", '<p>請回到 <a href="/">首頁</a> 看開通方式。</p>', 404, "") : renderSignup(env);
+    if (req.method === "POST" && p === "/signup/apply") return signupApply(req, env, url);
+    if (p.startsWith("/pay/")) { const r = await handlePay(req, env, url); if (r) return r; }
     if (req.method === "GET" && p === "/admin")
       return new Response(ADMIN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" } });
     if (p === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/png",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});
@@ -971,6 +1162,8 @@ export default {
         if (p === "/admin/migrate/verify" && req.method === "GET") return ajson({ mode: platform.mode, ...(await verifyMigration(env)) });
         return ajson({ error: "not found" }, 404);
       }
+      const sr = await handleSignupAdmin(req, env, url, auth, platform);
+      if (sr) return sr;
       const pr = await handlePlatformAdmin(req, env, url, auth, platform);
       if (pr) return pr;
       return handleDriverAdmin(req, env, url, auth, platform);

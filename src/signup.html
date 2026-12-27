@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>申請免費試用｜計程車熟客預約系統</title>
+<meta name="description" content="計程車熟客預約系統線上申請，前 3 個月免費試用。">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/site/icon.png">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:#fdf8ee;color:#2b2418;font-size:18px;line-height:1.7;padding:0 0 calc(40px + env(safe-area-inset-bottom))}
+.wrap{max-width:640px;margin:0 auto;padding:0 18px}
+header{background:#fff;border-bottom:1px solid #eadfca}
+header .wrap{display:flex;align-items:center;justify-content:space-between;height:58px}
+header a{text-decoration:none;color:inherit;font-weight:800}
+h1{font-size:28px;margin:24px 0 6px}
+.sub{color:#6e5a37;margin-bottom:18px}
+.test{background:#fff3e0;border:1px dashed #e0a24a;border-radius:12px;padding:10px 14px;font-size:16px;margin-top:16px}
+.card{background:#fff;border:2px solid #eadfca;border-radius:18px;padding:18px;margin-bottom:16px}
+.card h2{font-size:20px;margin-bottom:10px}
+.plans{display:grid;gap:10px}
+.plan{display:flex;align-items:center;gap:12px;border:2px solid #eadfca;border-radius:14px;padding:12px 14px;cursor:pointer}
+.plan input{width:24px;height:24px;flex:none}
+.plan b{font-size:20px}
+.plan small{display:block;color:#6e5a37;font-size:15px}
+.plan:has(input:checked){border-color:#06c755;background:#f0fff6}
+label.f{display:block;margin-top:12px;font-weight:700}
+label.f span{font-weight:400;color:#7a6a4d;font-size:15px}
+input[type=text],input[type=tel],textarea{width:100%;padding:13px;border:2px solid #eadfca;border-radius:12px;font-size:18px;margin-top:4px;font-family:inherit;background:#fff}
+textarea{min-height:80px}
+.agree{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:16px}
+.agree input{width:24px;height:24px;flex:none;margin-top:2px}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+button{width:100%;padding:17px;border:0;border-radius:14px;background:#06c755;color:#fff;font-size:20px;font-weight:800;margin-top:8px;cursor:pointer}
+button:disabled{background:#c9c2b4}
+#msg{color:#b03a2e;text-align:center;margin-top:10px;min-height:24px}
+.done h2{font-size:24px;color:#0a9f47}
+.done ol{padding-left:24px;margin-top:10px}
+.done li{margin-bottom:8px}
+.muted{color:#7a6a4d;font-size:15px}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a href="/">← 計程車熟客預約系統</a><a href="/admin" style="font-size:16px">司機登入</a></div></header>
+<main class="wrap">
+<div class="test" id="testNote">目前是測試階段：申請資料只用來聯絡你開通，試用期間不收任何費用。</div>
+<h1>申請免費試用</h1>
+<p class="sub">前 3 個月免費，試用期間不用付款。送出後我們會跟你聯絡，幫你完成設定。</p>
+
+<form id="f" novalidate>
+<div class="card">
+  <h2>1. 選方案</h2>
+  <div class="plans" id="plans"></div>
+  <p class="muted" style="margin-top:10px">方案的差別是能跟你預約的熟客人數。月租價格會在試用結束前公布，到時再決定要不要續用。</p>
+</div>
+
+<div class="card">
+  <h2>2. 你的資料</h2>
+  <label class="f">品牌名稱 <span>（官方帳號要用的名字，例：阿明多元計程車）</span><input type="text" id="brand" maxlength="30" autocomplete="organization"></label>
+  <label class="f">你的稱呼<input type="text" id="contact" maxlength="30" autocomplete="name"></label>
+  <label class="f">手機<input type="tel" id="phone" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="09xx-xxx-xxx"></label>
+  <label class="f">主要跑的城市 <span>（選填）</span><input type="text" id="city" maxlength="10" placeholder="例：台中"></label>
+  <label class="f">LINE ID <span>（選填，方便我們用 LINE 聯絡你）</span><input type="text" id="lineId" maxlength="30"></label>
+  <label class="f">想說的話 <span>（選填）</span><textarea id="note" maxlength="200"></textarea></label>
+  <div class="hp" aria-hidden="true"><label>網站<input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
+  <label class="agree"><input type="checkbox" id="agree"><span>我知道開通時，我官方帳號的 Messaging API 會接到平台的服務提供者（Provider），LINE 規定選了不能改，離開後這個官方帳號不能再接其他預約系統。</span></label>
+</div>
+
+<button type="submit" id="send" disabled>送出申請</button>
+<div id="msg"></div>
+</form>
+
+<div class="card done" id="done" style="display:none">
+  <h2>申請已送出 ✓</h2>
+  <p>申請編號：<b id="appId"></b></p>
+  <p style="margin-top:8px">我們會用你留的電話或 LINE 跟你聯絡。你可以先準備：</p>
+  <ol>
+    <li>用手機下載「LINE 官方帳號」App，建立官方帳號，名稱用你的品牌。</li>
+    <li>聯絡時，我們會請你在 App 裡：帳號設定 → 權限管理 → 新增成員 → 管理員，把邀請連結傳給我們。</li>
+  </ol>
+  <p class="muted" style="margin-top:8px">試用 3 個月不收費。</p>
+  <p style="margin-top:12px"><a href="/">回首頁</a></p>
+</div>
+</main>
+<script>
+const PLANS=__PLANS__, TRIAL=__TRIAL__;
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const want=new URLSearchParams(location.search).get("plan");
+$("plans").innerHTML=PLANS.map((p,i)=>"<label class='plan'><input type='radio' name='plan' value='"+esc(p.id)+"'"+((want?want===p.id:i===1)?" checked":"")+"><div><b>"+esc(p.id)+"</b>　熟客 "+esc(p.limit.toLocaleString())+" 位<small>前 "+TRIAL+" 個月免費，之後月租價格即將公布</small></div></label>").join("");
+function check(){
+  const phone=$("phone").value.replace(/\D/g,"");
+  const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("agree").checked&&document.querySelector("input[name=plan]:checked");
+  $("send").disabled=!ok;
+  const miss=[];if($("brand").value.trim().length<2)miss.push("品牌名稱");if(!$("contact").value.trim())miss.push("稱呼");if(phone.length<9||phone.length>10)miss.push("手機");if(!$("agree").checked)miss.push("勾選確認");
+  $("msg").textContent=ok?"":"還缺："+miss.join("、");
+}
+["brand","contact","phone"].forEach(id=>$(id).addEventListener("input",check));$("agree").addEventListener("change",check);
+$("plans").addEventListener("change",check);check();
+$("f").addEventListener("submit",async e=>{e.preventDefault();if($("send").disabled)return;
+  $("send").disabled=true;$("send").textContent="送出中…";
+  const body={plan:document.querySelector("input[name=plan]:checked").value,brand:$("brand").value.trim(),contact:$("contact").value.trim(),phone:$("phone").value.trim(),city:$("city").value.trim(),lineId:$("lineId").value.trim(),note:$("note").value.trim(),website:$("website").value,agree:$("agree").checked};
+  try{const r=await fetch("/signup/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
+    if(!r.ok){$("msg").textContent=j.message||"送出失敗，請稍後再試";$("send").disabled=false;$("send").textContent="送出申請";return;}
+    $("f").style.display="none";$("appId").textContent=j.id;$("done").style.display="block";window.scrollTo(0,0);
+  }catch(_){$("msg").textContent="網路有問題，請稍後再試";$("send").disabled=false;$("send").textContent="送出申請";}
+});
+</script>
+</body>
+</html>

@@ -107,6 +107,8 @@ r = await call("/d/tainan/"); pl = PL(await r.text()); ok(pl.air.find(a => a.id 
 r = await book("tainan", air("接機", { datetime: tw(4, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 200, "pickup at Taoyuan allowed");
 r = await call("/admin/data?driver=tainan", { headers: { Cookie: fsA } }); j = await r.json();
 ok(j.places.all["a-tpe"].pickupWarn === "桃園機場接客僅限機場排班計程車，違規可罰 9,000 至 90,000 元", "Taoyuan pickup warning sent to the driver's admin page");
+ok(/^松山機場接客僅限機場排班計程車/.test(j.places.all["a-tsa"].pickupWarn) && /^高雄機場接客僅限機場排班計程車，或高雄機場核准的預約平台/.test(j.places.all["a-khh"].pickupWarn), "Songshan and Kaohsiung pickup warnings");
+ok(["a-rmq", "a-tnn", "a-cyi", "a-hun", "a-ttt"].every(id => !j.places.all[id].pickupWarn), "no warning at airports without clear rules (Taichung, Tainan, Chiayi, Hualien, Taitung)");
 r = await call("/admin/settings?driver=tainan", J("POST", { noPickup: ["a-tpe"] }, { Cookie: fsA })); ok(r.status === 200, "admin can still set an airport as drop-off only");
 r = await book("tainan", air("接機", { datetime: tw(5, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 400 && j.message.includes("只提供送機"), "drop-off-only airport rejects pickup");
 await call("/admin/settings?driver=tainan", J("POST", { noPickup: [] }, { Cookie: fsA }));

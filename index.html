@@ -100,6 +100,7 @@ const API="__API_URL__";
 const LIFF_ID = "2013437791-xZNCtVXy";
 let type="", dir="", pinAddr=null, pinDest=null;
 const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const DIR={ "機場接送":[["送機","送機（搭機出國）"],["接機","接機（抵達回國）"]], "高鐵接送":[["送站","送站（搭高鐵出發）"],["接站","接站（搭高鐵抵達）"]], "長程接送":null };
 
 function pick(container,btn){[...container.children].forEach(b=>b.classList.remove("sel"));btn.classList.add("sel");validate();}
@@ -280,8 +281,8 @@ $("tabMine").onclick=async()=>{
     const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
     const j=await r.json(); const list=j.bookings||[];
     if(!list.length){v.innerHTML='<div class="step">目前沒有預約單</div>';return;}
-    v.innerHTML=list.map(b=>`<div class="step"><h2>${b.type}${b.dir?"・"+b.dir:""} ${b.status==="cancelled"?'<span style="color:#b03a2e">（已取消）</span>':""}</h2>
-      <div style="line-height:1.8;font-size:16px">日期時間：${b.datetime}<br>${b.addressLabel||"地址"}：${b.address}${b.dest?"<br>目的地："+b.dest:""}<br>電話：${b.phone}${b.people?`<br>人數：${b.people} 人　行李：${b.bags} 件`:""}</div>
+    v.innerHTML=list.map(b=>`<div class="step"><h2>${esc(b.type)}${b.dir?"・"+esc(b.dir):""} ${b.status==="cancelled"?'<span style="color:#b03a2e">（已取消）</span>':""}</h2>
+      <div style="line-height:1.8;font-size:16px">日期時間：${esc(b.datetime)}<br>${esc(b.addressLabel||"地址")}：${esc(b.address)}${b.dest?"<br>目的地："+esc(b.dest):""}<br>電話：${esc(b.phone)}${b.people?`<br>人數：${esc(b.people)} 人　行李：${esc(b.bags)} 件`:""}</div>
       ${b.status!=="cancelled"?`<button class="mapbtn" data-cancel="${b.id}">取消這筆預約</button>`:""}</div>`).join("");
     v.querySelectorAll("[data-cancel]").forEach(btn=>btn.onclick=async()=>{
       if(!confirm("確定取消這筆預約？"))return;
@@ -296,7 +297,7 @@ if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>li
   window.__profileName=p.displayName; window.__userId=p.userId;
   try{const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
     const j=await r.json();const phones=[...new Set((j.bookings||[]).map(b=>b.phone).filter(Boolean))].slice(0,2);
-    $("phoneList").innerHTML=phones.map(p=>'<option value="'+p+'">').join("");
+    $("phoneList").innerHTML=phones.map(p=>'<option value="'+esc(p)+'">').join("");
     if(phones.length && !$("phone").value){$("phone").value=phones[0];validate();}
   }catch(_){}
 }).catch(()=>{});

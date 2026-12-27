@@ -5,7 +5,7 @@
 - 每次都從 src/worker.src.js 重新產生 worker.js，不會在舊的 worker.js 上再插一次，所以不會重複插入頁面 handler。
 - src/signup.html 是線上申請頁（/signup），__PLANS__、__TRIAL__ 由 Worker 填入。
 - src/site.html 是官網首頁（driver.mirai.tw 根路徑），__ORIGIN__、__CONTACT_URL__ 由 Worker 填入。
-- src/index.html 是客人表單樣板，__API_URL__、__LIFF_ID__、__BRAND__、__HEADLINE__ 由 Worker 依司機在送出頁面時填入。
+- src/index.html 是客人表單樣板，__API_URL__、__LIFF_ID__、__PLACES__（營業站點）、__BRAND__、__HEADLINE__ 由 Worker 依司機在送出頁面時填入。
 - 不要手改根目錄的 worker.js；要改就改 src/ 再重跑本程式。
 """
 import base64, pathlib, sys
@@ -22,7 +22,7 @@ signup = (src / "signup.html").read_text(encoding="utf-8")
 for ph in ("@@PAGE_B64@@", "@@ADMIN_B64@@", "@@ICON_B64@@", "@@RICHMENU_B64@@", "@@SITE_B64@@", "@@SIGNUP_B64@@"):
     if tpl.count(ph) != 1:
         sys.exit(f"src/worker.src.js 裡 {ph} 應該剛好出現 1 次，實際 {tpl.count(ph)} 次")
-for ph in ('const API="__API_URL__";', 'const LIFF_ID = "__LIFF_ID__";'):
+for ph in ('const API="__API_URL__";', 'const LIFF_ID = "__LIFF_ID__";', '__PLACES__'):
     if idx.count(ph) != 1:
         sys.exit(f"src/index.html 裡 {ph} 應該剛好出現 1 次")
 embedded = idx

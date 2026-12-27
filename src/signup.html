@@ -60,7 +60,7 @@ button:disabled{background:#c9c2b4}
   <label class="f">品牌名稱 <span>（官方帳號要用的名字，例：阿明多元計程車）</span><input type="text" id="brand" maxlength="30" autocomplete="organization"></label>
   <label class="f">你的稱呼<input type="text" id="contact" maxlength="30" autocomplete="name"></label>
   <label class="f">手機<input type="tel" id="phone" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="09xx-xxx-xxx"></label>
-  <label class="f">主要跑的城市 <span>（選填）</span><input type="text" id="city" maxlength="10" placeholder="例：台中"></label>
+  <label class="f">牌照縣市 <span>（你的計程車牌照登記在哪個縣市；離島目前還沒開放）</span><select id="city" style="width:100%;font-size:18px;padding:12px;border-radius:12px"><option value="">請選擇</option><option>基隆市</option><option>臺北市</option><option>新北市</option><option>桃園市</option><option>新竹市</option><option>新竹縣</option><option>苗栗縣</option><option>臺中市</option><option>彰化縣</option><option>南投縣</option><option>雲林縣</option><option>嘉義市</option><option>嘉義縣</option><option>臺南市</option><option>高雄市</option><option>屏東縣</option><option>宜蘭縣</option><option>花蓮縣</option><option>臺東縣</option></select><span class="hint" style="display:block;font-size:14px;color:#7a6a4d;margin-top:4px">我們會依縣市幫你預設高鐵站和機場，開通後還能加開鄰近站點。</span></label>
   <label class="f">LINE ID <span>（選填，方便我們用 LINE 聯絡你）</span><input type="text" id="lineId" maxlength="30"></label>
   <label class="f">想說的話 <span>（選填）</span><textarea id="note" maxlength="200"></textarea></label>
   <div class="hp" aria-hidden="true"><label>網站<input type="text" id="website" tabindex="-1" autocomplete="off"></label></div>
@@ -94,12 +94,12 @@ const PLAN_NOTE={Free:"免費版，不用付款",Lite:"試用期間免費，之�
 $("plans").innerHTML=PLANS.map(p=>"<label class='plan'><input type='radio' name='plan' value='"+esc(p.id)+"'"+(p.id===pick?" checked":"")+"><div><b>"+esc(p.id)+"</b>　熟客 "+esc(p.limit.toLocaleString())+" 位<small>"+esc(PLAN_NOTE[p.id]||"")+"</small></div></label>").join("");
 function check(){
   const phone=$("phone").value.replace(/\D/g,"");
-  const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("agree").checked&&document.querySelector("input[name=plan]:checked");
+  const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("city").value&&$("agree").checked&&document.querySelector("input[name=plan]:checked");
   $("send").disabled=!ok;
-  const miss=[];if($("brand").value.trim().length<2)miss.push("品牌名稱");if(!$("contact").value.trim())miss.push("稱呼");if(phone.length<9||phone.length>10)miss.push("手機");if(!$("agree").checked)miss.push("勾選確認");
+  const miss=[];if($("brand").value.trim().length<2)miss.push("品牌名稱");if(!$("contact").value.trim())miss.push("稱呼");if(phone.length<9||phone.length>10)miss.push("手機");if(!$("city").value)miss.push("牌照縣市");if(!$("agree").checked)miss.push("勾選確認");
   $("msg").textContent=ok?"":"還缺："+miss.join("、");
 }
-["brand","contact","phone"].forEach(id=>$(id).addEventListener("input",check));$("agree").addEventListener("change",check);
+["brand","contact","phone"].forEach(id=>$(id).addEventListener("input",check));$("agree").addEventListener("change",check);$("city").addEventListener("change",check);
 $("plans").addEventListener("change",check);check();
 $("f").addEventListener("submit",async e=>{e.preventDefault();if($("send").disabled)return;
   $("send").disabled=true;$("send").textContent="送出中…";

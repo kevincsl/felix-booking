@@ -48,7 +48,7 @@ ok(r.status === 200 && h.includes("申請免費試用") && h.includes('"id":"Fre
 ok(h.includes("Messaging API") && h.includes("不能再接其他預約系統") && h.includes("noindex"), "申請頁有 Provider 說明、不給搜尋引擎收錄");
 
 // ---- 送申請：檢查 ----
-for (const [bad, why] of [[{ plan: "Gold" }, "方案"], [{ plan: "Plus" }, "試用只能選 Free 或 Lite"], [{ plan: "Premium" }, "試用只能選 Free 或 Lite"], [{ brand: "a" }, "品牌"], [{ contact: "" }, "稱呼"], [{ phone: "123" }, "手機"], [{ phone: "09<script>" }, "手機格式"], [{ agree: false }, "勾選"]]) {
+for (const [bad, why] of [[{ plan: "Gold" }, "方案"], [{ city: "" }, "牌照縣市必填"], [{ city: "澎湖縣" }, "離島還沒開放"], [{ plan: "Plus" }, "試用只能選 Free 或 Lite"], [{ plan: "Premium" }, "試用只能選 Free 或 Lite"], [{ brand: "a" }, "品牌"], [{ contact: "" }, "稱呼"], [{ phone: "123" }, "手機"], [{ phone: "09<script>" }, "手機格式"], [{ agree: false }, "勾選"]]) {
   r = await call("/signup/apply", J("POST", { ...good, ...bad })); ok(r.status === 400, "擋掉不合格的申請：" + why); }
 r = await call("/signup/apply", J("POST", good, { Origin: "https://evil.test" })); ok(r.status === 403, "別的網站送來的申請擋掉");
 r = await call("/signup/apply", J("POST", { ...good, website: "http://spam" })); j = await r.json();
@@ -77,7 +77,8 @@ const trialEnd = addMonths(twToday(), 3);
 ok(r.status === 200 && j.id === "aming" && j.expiresOn === trialEnd, "從申請建立司機，試用到 3 個月後（" + trialEnd + "）");
 const d = db.db.prepare("SELECT status FROM drivers WHERE id='aming'").get(), st = JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='aming'").get().data), pf = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id='aming'").get();
 ok(d.status === "pending" && st.tier === "Lite" && st.brand === "阿明多元計程車", "新司機是待開通、Lite 等級、品牌帶入");
-ok(pf.billing === "trial" && pf.expires_on === trialEnd && pf.phone === "0912-345-678" && pf.city === "台中" && pf.note.includes(appId) && pf.note.includes("aming"), "司機資料：試用、到期日、電話、城市、備註有申請編號");
+ok(st.plateCity === "臺中市" && st.hsrStations.join() === "h-tc,h-ch,h-ml" && st.airports.join() === "a-rmq,a-tpe,a-khh", "新司機帶入牌照縣市與預設站點");
+ok(pf.billing === "trial" && pf.expires_on === trialEnd && pf.phone === "0912-345-678" && pf.city === "臺中市" && pf.note.includes(appId) && pf.note.includes("aming"), "司機資料：試用、到期日、電話、城市、備註有申請編號");
 ok(db.db.prepare("SELECT status,driver_id FROM signup_applications WHERE id=?").get(appId).driver_id === "aming", "申請標為已建立");
 r = await call("/admin/signups/" + appId + "/create", J("POST", { driverId: "aming2" }, { Cookie: fsA })); ok(r.status === 409, "同一筆申請不能建兩次");
 r = await call("/admin/signups/" + spamIds[0] + "/reject", J("POST", {}, { Cookie: fsA })); ok(r.status === 200 && db.db.prepare("SELECT status FROM signup_applications WHERE id=?").get(spamIds[0]).status === "rejected", "不受理");

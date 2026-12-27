@@ -484,7 +484,7 @@ async function pushConfirm(drv, rec) {
   const flex = { type: "flex", altText: brand + " 已確認接單 " + rec.datetime + " " + rec.type,
     contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
       { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
-      { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
+      { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
       ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
         ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" }] : []),
         ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
@@ -510,11 +510,89 @@ if(![x1,y1,x2,y2].every(isFinite))return null;
 const R=6371,dLa=(x2-x1)*Math.PI/180,dLo=(y2-y1)*Math.PI/180;
 const h=Math.sin(dLa/2)**2+Math.cos(x1*Math.PI/180)*Math.cos(x2*Math.PI/180)*Math.sin(dLo/2)**2;
 return 2*R*Math.asin(Math.sqrt(h));}
-const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.616321"};
+const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.616321"}; // 舊訂單沒有 place 時用（台中）
+// ---------- 全國版：高鐵站、機場、牌照縣市（使用者 2026-12-27 核准規劃） ----------
+// 座標：台中機場、台中高鐵站沿用舊值；其他取自地圖搜尋（Google 地點），部署前請小豬抽查。
+const PLACES = {
+  "h-ngg": { kind: "hsr", name: "高鐵南港站", pin: "25.053464,121.606862" },
+  "h-tpe": { kind: "hsr", name: "高鐵台北站", pin: "25.047279,121.517643" },
+  "h-bq":  { kind: "hsr", name: "高鐵板橋站", pin: "25.014051,121.463750" },
+  "h-ty":  { kind: "hsr", name: "高鐵桃園站", pin: "25.013048,121.214782" },
+  "h-hc":  { kind: "hsr", name: "高鐵新竹站", pin: "24.808165,121.040245" },
+  "h-ml":  { kind: "hsr", name: "高鐵苗栗站", pin: "24.605824,120.825265" },
+  "h-tc":  { kind: "hsr", name: "高鐵台中站", pin: "24.112129,120.616321" },
+  "h-ch":  { kind: "hsr", name: "高鐵彰化站", pin: "23.874302,120.572162" },
+  "h-yl":  { kind: "hsr", name: "高鐵雲林站", pin: "23.736300,120.416500" },
+  "h-cy":  { kind: "hsr", name: "高鐵嘉義站", pin: "23.459250,120.322820" },
+  "h-tn":  { kind: "hsr", name: "高鐵台南站", pin: "22.924637,120.285660" },
+  "h-zy":  { kind: "hsr", name: "高鐵左營站", pin: "22.687210,120.308593" },
+  "a-tpe": { kind: "air", name: "桃園國際機場", pin: "25.081425,121.237503", dropOnly: true }, // 外地計程車接機會被罰：預設只送機
+  "a-tsa": { kind: "air", name: "臺北松山機場", pin: "25.067566,121.552699" },
+  "a-rmq": { kind: "air", name: "台中國際機場", pin: "24.25383,120.59968" },
+  "a-cyi": { kind: "air", name: "嘉義機場", pin: "23.454597,120.403888" },
+  "a-tnn": { kind: "air", name: "臺南機場", pin: "22.948145,120.216182" },
+  "a-khh": { kind: "air", name: "高雄國際機場", pin: "22.571063,120.341946" },
+  "a-hun": { kind: "air", name: "花蓮機場", pin: "24.025265,121.614602" },
+  "a-ttt": { kind: "air", name: "臺東機場", pin: "22.756299,121.107123" },
+};
+// 牌照縣市 → [高鐵站, 機場]，第一個是預設；離島先不開放
+const CITY_PLACES = {
+  "基隆市": [["h-ngg", "h-tpe"], ["a-tsa", "a-tpe"]],
+  "臺北市": [["h-tpe", "h-ngg", "h-bq"], ["a-tsa", "a-tpe"]],
+  "新北市": [["h-bq", "h-tpe", "h-ngg"], ["a-tsa", "a-tpe"]],
+  "桃園市": [["h-ty", "h-hc", "h-bq"], ["a-tpe", "a-tsa"]],
+  "新竹市": [["h-hc", "h-ml", "h-ty"], ["a-tpe", "a-tsa"]],
+  "新竹縣": [["h-hc", "h-ml", "h-ty"], ["a-tpe", "a-tsa"]],
+  "苗栗縣": [["h-ml", "h-hc", "h-tc"], ["a-rmq", "a-tpe"]],
+  "臺中市": [["h-tc", "h-ch", "h-ml"], ["a-rmq", "a-tpe", "a-khh"]],
+  "彰化縣": [["h-ch", "h-tc", "h-yl"], ["a-rmq", "a-tpe"]],
+  "南投縣": [["h-tc", "h-ch"], ["a-rmq", "a-tpe"]],
+  "雲林縣": [["h-yl", "h-ch", "h-cy"], ["a-rmq", "a-cyi", "a-tpe"]],
+  "嘉義市": [["h-cy", "h-yl", "h-tn"], ["a-cyi", "a-tnn", "a-rmq"]],
+  "嘉義縣": [["h-cy", "h-yl", "h-tn"], ["a-cyi", "a-tnn", "a-rmq"]],
+  "臺南市": [["h-tn", "h-cy", "h-zy"], ["a-tnn", "a-khh"]],
+  "高雄市": [["h-zy", "h-tn"], ["a-khh", "a-tnn"]],
+  "屏東縣": [["h-zy", "h-tn"], ["a-khh"]],
+  "宜蘭縣": [["h-ngg", "h-tpe"], ["a-tsa", "a-tpe"]],
+  "花蓮縣": [[], ["a-hun"]],
+  "臺東縣": [[], ["a-ttt"]],
+};
+// 「台中」「台中市」「臺中」都認得
+function normCity(v) {
+  const c = String(v || "").trim().replace(/^台/, "臺");
+  if (CITY_PLACES[c]) return c;
+  for (const suf of ["市", "縣"]) if (CITY_PLACES[c + suf]) return c + suf;
+  return "";
+}
+const kindIds = (arr, kind) => Array.isArray(arr) ? [...new Set(arr.filter(id => PLACES[id] && PLACES[id].kind === kind))] : null;
+// 新司機（有牌照縣市）預設開：預設站＋建議鄰近站
+const cityDefaults = city => { const c = CITY_PLACES[city]; return c ? { plateCity: city, hsrStations: [...c[0]], airports: [...c[1]] } : {}; };
+// 這位司機的營業站點。沒設牌照縣市的舊司機（Felix）＝臺中市、只有台中高鐵站與台中機場，跟以前一樣
+function driverPlaces(s) {
+  s = s || {};
+  const plateCity = CITY_PLACES[s.plateCity] ? s.plateCity : "";
+  const city = plateCity || "臺中市";
+  const def = plateCity ? CITY_PLACES[plateCity] : [["h-tc"], ["a-rmq"]];
+  const hsr = kindIds(s.hsrStations, "hsr") || def[0];
+  const air = kindIds(s.airports, "air") || def[1];
+  const noPickup = kindIds(s.noPickup, "air") || air.filter(id => PLACES[id].dropOnly && !(city === "桃園市" && id === "a-tpe"));
+  return { plateCity, city, hsr, air, noPickup: noPickup.filter(id => air.includes(id)) };
+}
+const placeView = dp => ({ city: dp.city, plateCity: dp.plateCity,
+  hsr: dp.hsr.map(id => ({ id, name: PLACES[id].name, pin: PLACES[id].pin })),
+  air: dp.air.map(id => ({ id, name: PLACES[id].name, pin: PLACES[id].pin, noPickup: dp.noPickup.includes(id) })) });
+const placeOf = b => (b.place && PLACES[b.place]) ? PLACES[b.place] : null;
+const placePin = b => { const pl = placeOf(b); return pl ? pl.pin : PLACE[b.type]; };
+const placeName = b => { const pl = placeOf(b); return pl ? pl.name : (b.type === "機場接送" ? "台中國際機場" : b.type === "高鐵接送" ? "高鐵台中站" : ""); };
+const FLIGHT_RE = /^[A-Z0-9]{2}\d{1,4}[A-Z]?$/;
+const normFlight = v => String(v == null ? "" : v).toUpperCase().replace(/[\s-]/g, "").slice(0, 10);
+// 給客人與司機看的一行：例「桃園國際機場・班機 BR61」
+const placeLine = b => { const n = placeName(b); if (!n) return "";
+  return n + (b.flightNo ? "・班機 " + b.flightNo : b.flightLater ? "・班機待補" : "") + (b.trainNo ? "・車次 " + b.trainNo : ""); };
 function endPin(b){if(b.type==="長程接送")return b.pinDest||b.pin;
-const going=b.dir==="送機"||b.dir==="送站";return going?PLACE[b.type]:b.pin;}
+const going=b.dir==="送機"||b.dir==="送站";return going?placePin(b):b.pin;}
 function startPin(b){if(b.type==="長程接送")return b.pin;
-const going=b.dir==="送機"||b.dir==="送站";return going?b.pin:PLACE[b.type];}
+const going=b.dir==="送機"||b.dir==="送站";return going?b.pin:placePin(b);}
 const DEFAULTS=Object.freeze({speed:35,buffer:15,travelSpeed:30,travelBuffer:10,travelDefault:30,airportMin:60,hsrMin:40,longMin:90,days:7,start:"05:30",end:"21:00"});
 function tripMin(b,cfg){const d=distKm(startPin(b),endPin(b));
 return d==null?(b.type==="機場接送"?cfg.airportMin:b.type==="高鐵接送"?cfg.hsrMin:cfg.longMin):Math.ceil(d/cfg.speed*60)+cfg.buffer;}
@@ -531,6 +609,7 @@ function renderForm(drv) {
   const html = PAGE
     .replace('const API="__API_URL__";', "const API=" + JSON.stringify("/d/" + drv.id) + ";")
     .replace('const LIFF_ID = "__LIFF_ID__";', "const LIFF_ID = " + JSON.stringify(liff) + ";")
+    .replace("__PLACES__", JSON.stringify(placeView(driverPlaces(drv.rawSettings || drv.settings))).replace(/</g, "\\u003c"))
     .split("__BRAND__").join(escHtml(brand))
     .split("__HEADLINE__").join(escHtml(headline));
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -557,6 +636,26 @@ async function handleCustomer(req, env, ctx, drv, sub) {
     if (!/^[0-9+\-() ]{9,20}$/.test(phone) || phone.replace(/\D/g, "").length < 9) return bad("電話格式不正確，請再確認一次 🙏");
     const pin = normPin(b.pin), pinDest = normPin(b.pinDest);
     if ((b.pin && !pin) || (b.pinDest && !pinDest)) return bad("地圖位置不正確，請重新點選地圖 🙏");
+    // 全國版：站點、班機號碼、高鐵車次
+    const extra = {};
+    if (type !== "長程接送") {
+      const dp = driverPlaces(drv.rawSettings || drv.settings), list = type === "機場接送" ? dp.air : dp.hsr;
+      const place = str(b.place, 10) || list[0] || "";
+      if (!list.includes(place)) return bad(list.length ? "接送地點不正確，請重新整理頁面後再試 🙏" : "司機目前沒有提供這種接送 🙏");
+      if (dir === "接機" && dp.noPickup.includes(place)) return bad(PLACES[place].name + " 目前只提供送機 🙏");
+      extra.place = place;
+      if (dir === "接機") {
+        const fn = normFlight(b.flightNo);
+        if (fn && FLIGHT_RE.test(fn)) extra.flightNo = fn;
+        else if (b.flightLater === true && !fn) extra.flightLater = true;
+        else return bad(fn ? "班機號碼格式不正確（例：BR61、CI0102）🙏" : "請填班機號碼，或勾選「還不知道，之後告訴司機」🙏");
+      }
+      if (dir === "接站" && b.trainNo != null && String(b.trainNo).trim() !== "") {
+        const tn = String(b.trainNo).trim();
+        if (!/^\d{1,4}$/.test(tn)) return bad("高鐵車次只要填數字（例：123）🙏");
+        extra.trainNo = tn;
+      }
+    }
     const cm = await store.getMeta(user.userId);
     if (cm.blacklisted) return json({ error: "blocked", message: "很抱歉，目前無法接受您的預約 🙏 如有疑問歡迎留言詢問。" }, 403);
     if (cm.frozenUntil && new Date(cm.frozenUntil) > new Date())
@@ -570,7 +669,7 @@ async function handleCustomer(req, env, ctx, drv, sub) {
     const rec = { id, userId: user.userId, name: user.name, status: "pending", createdAt: new Date().toISOString(),
       type, dir, datetime, address, addressLabel, dest: str(b.dest, 200), pin, pinDest,
       people: Math.min(4, Math.max(0, Math.floor(Number(b.people)) || 0)), bags: Math.min(4, Math.max(0, Math.floor(Number(b.bags)) || 0)),
-      phone };
+      phone, ...extra };
     const c = await store.bookingContext(user.userId, datetime);
     for (const o of c.active) {
       const clash = o.datetime <= rec.datetime ? conflictBetween(o, rec, cfg) : conflictBetween(rec, o, cfg);
@@ -586,7 +685,20 @@ async function handleCustomer(req, env, ctx, drv, sub) {
     if (ctx && ctx.waitUntil) ctx.waitUntil(pushLater);
     return json({ ok: true, id });
   }
-  if (req.method === "GET" && sub === "/bookings") return json({ bookings: await store.listUserBookings(user.userId) });
+  if (req.method === "GET" && sub === "/bookings") return json({ bookings: (await store.listUserBookings(user.userId)).map(b => placeLine(b) ? { ...b, placeLine: placeLine(b) } : b) });
+  const fm = sub.match(/^\/bookings\/([\w-]+)\/flight$/);
+  if (req.method === "POST" && fm) { // 客人補填／修改班機號碼
+    const rec = await store.getBooking(fm[1]);
+    if (!rec) return json({ error: "not found" }, 404);
+    if (rec.userId !== user.userId) return json({ error: "forbidden" }, 403);
+    if (rec.type !== "機場接送" || rec.dir !== "接機" || !["pending", "confirmed"].includes(rec.status)) return json({ error: "bad_input", message: "這筆預約不能改班機號碼 🙏" }, 400);
+    if (new Date(rec.datetime.replace(" ", "T") + ":00+08:00").getTime() < Date.now()) return json({ error: "too_late", message: "預約時間已過，請直接聯絡司機 🙏" }, 400);
+    const b = await req.json().catch(() => ({})); const fn = normFlight(b.flightNo);
+    if (!FLIGHT_RE.test(fn)) return json({ error: "bad_input", message: "班機號碼格式不正確（例：BR61、CI0102）🙏" }, 400);
+    rec.flightNo = fn; delete rec.flightLater;
+    await store.updateBooking(rec);
+    return json({ ok: true, flightNo: fn });
+  }
   const m = sub.match(/^\/bookings\/([\w-]+)\/cancel$/);
   if (req.method === "POST" && m) {
     const rec = await store.getBooking(m[1]);
@@ -660,6 +772,7 @@ async function listDrivers(env, url) {
     return { id: r.id, status: r.status, createdAt: r.created_at, brand: st.brand || (isFelix && fb ? FELIX_FALLBACK.settings.brand : ""), tier, limit,
       customers: r.customers, bookings: r.bookings, active: r.active, accounts: r.accounts, line, formUrl: url.origin + "/d/" + r.id + "/",
       contact: r.contact || "", phone: r.phone || "", city: r.city || "", expiresOn: r.expires_on || "", billing: r.billing || "none", note: r.note || "",
+      plateCity: driverPlaces(st).city, plateCitySet: !!driverPlaces(st).plateCity,
       flags, missing, ready: !missing.length, fallback,
       oa: { name: r.bot_name || "", basicId: r.basic_id || "", checkedAt: r.checked_at || "", richMenu: !!r.rich_menu_id, richMenuAt: r.rich_menu_at || "" },
       menuLink: line.liffId ? "" : (sh ? "https://liff.line.me/" + sh.liffId + "/" + r.id : (isFelix && fb ? "https://liff.line.me/" + FELIX_FALLBACK.creds.liffId : "")) };
@@ -782,7 +895,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     const prof = cleanProfile(body); if (prof.error) return ajson({ error: "bad_profile", message: prof.error }, 400);
     await DB.batch([
       DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
-      DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand }), now),
+      DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand, ...cityDefaults(normCity(body.city)) }), now),
       profileStmt(DB, id, prof, now),
     ]);
     await audit(platform, { action: "driver_create", actor: auth.sub, driverId: id });
@@ -911,7 +1024,9 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   if (req.method === "POST" && p === "/admin/settings") {
     const body = await req.json().catch(() => ({}));
     const tier = tierOf(settings);
-    if (body.reset) { await store.putSettings({ tier }); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
+    if (body.reset) { // 重製只清車與時段設定；等級和營業範圍（牌照縣市、站點）保留
+      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup"]) if (settings[f] !== undefined) keep[f] = settings[f];
+      await store.putSettings(keep); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
     const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
     const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
     const next = { ...settings };
@@ -919,6 +1034,12 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
     for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
     for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
+    // 營業範圍：牌照縣市、高鐵站、機場；「只送機」只有管理者能改
+    if ("plateCity" in body) { const c = normCity(body.plateCity); if (!c) return ajson({ error: "bad_city", message: "牌照縣市不正確（離島目前還沒開放）" }, 400); next.plateCity = c; }
+    if ("hsrStations" in body) { const v = kindIds(body.hsrStations, "hsr"); if (!v) return ajson({ error: "bad_input", message: "高鐵站不正確" }, 400); next.hsrStations = v; }
+    if ("airports" in body) { const v = kindIds(body.airports, "air"); if (!v) return ajson({ error: "bad_input", message: "機場不正確" }, 400); next.airports = v; }
+    if ("noPickup" in body) { if (!asAdmin) return ajson({ error: "forbidden", message: "「只送機」只有管理者能改" }, 403);
+      const v = kindIds(body.noPickup, "air"); if (!v) return ajson({ error: "bad_input", message: "機場不正確" }, 400); next.noPickup = v; }
     next.tier = tier;
     await store.putSettings(next);
     await logAdmin("admin_edit_settings");
@@ -939,7 +1060,8 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   // 畫面顯示用的設定：Felix 舊預設值只用來顯示，存檔仍以 D1 為準
   return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, tier: tierOf(settings) },
     driver: { id: drv.id, status: drv.status, formUrl: url.origin + "/d/" + drv.id + "/" },
-    me: { role: auth.role, name: auth.name || "", via: "line" }, dataMode: store.mode, d1Bound: !!env.DB });
+    me: { role: auth.role, name: auth.name || "", via: "line" }, dataMode: store.mode, d1Bound: !!env.DB,
+    places: { all: PLACES, cities: CITY_PLACES, mine: placeView(driverPlaces(settings)), noPickup: driverPlaces(settings).noPickup } });
 }
 
 // ---------- 線上申請（免費試用）與付款 ----------
@@ -985,6 +1107,7 @@ async function signupApply(req, env, url) {
   if (brand.length < 2) return json({ error: "bad_input", message: "請填品牌名稱" }, 400);
   if (!contact) return json({ error: "bad_input", message: "請填稱呼" }, 400);
   if (!/^[0-9+\-() ]{9,20}$/.test(phone) || digits.length < 9 || digits.length > 10) return json({ error: "bad_input", message: "手機格式不正確" }, 400);
+  if (!normCity(city)) return json({ error: "bad_input", message: "請選牌照縣市（離島目前還沒開放）" }, 400);
   if (b.agree !== true) return json({ error: "bad_input", message: "請勾選確認" }, 400);
   // 同一個 IP 一小時最多 5 筆
   const ip = req.headers.get("CF-Connecting-IP") || "";
@@ -999,7 +1122,7 @@ async function signupApply(req, env, url) {
   const id = "S" + twDate(new Date()).replace(/-/g, "").slice(2) + "-" + randToken(3).toUpperCase();
   const now = new Date().toISOString();
   await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'new',?,?)`)
-    .bind(id, plan, brand, contact, phone, digits, city, lineId, note, now, now).run();
+    .bind(id, plan, brand, contact, phone, digits, normCity(city), lineId, note, now, now).run();
   return json({ ok: true, id, trialMonths: TRIAL_MONTHS });
 }
 
@@ -1036,7 +1159,7 @@ async function handleSignupAdmin(req, env, url, auth, platform) {
     note: ("線上申請 " + app.id + (app.line_id ? "，LINE ID " + app.line_id : "") + (app.note ? "，" + app.note : "")).slice(0, 200) };
   await DB.batch([
     DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
-    DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand }), now),
+    DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand, ...cityDefaults(normCity(app.city)) }), now),
     profileStmt(DB, id, prof, now),
     DB.prepare("UPDATE signup_applications SET status='approved',driver_id=?,updated_at=? WHERE id=? AND status='new'").bind(id, now, app.id),
   ]);

@@ -177,8 +177,7 @@ return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' sty
 const MODE_NAME={kv:"KV（現行）",dual:"雙寫（讀 KV，寫 KV＋D1）",d1:"D1（讀 D1，寫 D1＋KV）",d1only:"只用 D1"};
 function migrateBox(j){return "<h3>資料庫搬遷（D1）</h3><div class='muted'>目前模式："+esc(MODE_NAME[j.dataMode]||j.dataMode||"")+(j.d1Bound?"":"（尚未綁定 D1）")+"</div>"+
 (j.d1Bound?"<button onclick='runMigrate()'>把 KV 資料搬到 D1</button><button class='ghost' onclick='runVerify()'>比對 KV 與 D1</button>":"")+"<pre id='migOut' style='white-space:pre-wrap;font-size:13px'></pre>";}
-async function runMigrate(){if(!confirm("把 KV 的訂單、客人、設定搬到 D1？可重複執行，不會刪 KV 資料。"))return;
-const out=document.getElementById("migOut");let cursor=0;
+async function runMigrate(){const out=document.getElementById("migOut");out.textContent="搬遷中…";let cursor=0;
 for(;;){const r=await fetch("/admin/migrate",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({cursor})});
 const j=await r.json().catch(()=>({}));if(!r.ok){out.textContent="搬遷失敗："+(j.message||j.error||r.status);return;}
 out.textContent="已搬 "+j.migrated+" / "+j.total+" 筆訂單";if(j.done)break;cursor=j.next;}

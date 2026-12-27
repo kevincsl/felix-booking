@@ -55,7 +55,7 @@ section.alt .card{background:#fdf8ee}
 .card .ic{font-size:30px;line-height:1}
 .card h3{font-size:20px;margin:8px 0 4px}
 .card p{color:#5b4c33;font-size:17px}
-.plans{display:grid;gap:14px}
+.plans{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 .plan{background:#fff;border:2px solid #eadfca;border-radius:20px;padding:22px;text-align:center}
 .plan.hot{border-color:#06c755;box-shadow:0 6px 18px rgba(6,199,85,.15)}
 .plan h3{font-size:22px}
@@ -86,7 +86,7 @@ svg{max-width:100%;height:auto;display:block}
   .steps.three{grid-template-columns:repeat(3,1fr)}
   .steps.three .step{padding:70px 18px 18px}
   .feat{grid-template-columns:repeat(3,1fr)}
-  .plans{grid-template-columns:repeat(3,1fr)}
+  .plans{grid-template-columns:repeat(4,1fr)}
   h2{font-size:32px}
 }
 </style>
@@ -171,13 +171,14 @@ svg{max-width:100%;height:auto;display:block}
 
 <section id="price"><div class="wrap">
   <h2>收費方案</h2>
-  <p class="sub">試用期間免費，之後月租制、不抽成。方案差別只在你能服務多少位熟客，月租價格即將公布。</p>
+  <p class="sub">試用期間可選 Free 或 Lite，兩種都免費。之後月租制、不抽成，方案差別只在你能服務多少位熟客，月租價格即將公布。</p>
   <div class="plans">
-    <div class="plan"><h3>Lite</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 99 位</div><div class="cap">月租即將公布</div><a class="btn line small need-signup" href="/signup?plan=Lite" style="margin-top:10px">試用這個方案</a></div>
-    <div class="plan hot"><h3>Plus</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 299 位</div><div class="cap">月租即將公布</div><a class="btn green small need-signup" href="/signup?plan=Plus" style="margin-top:10px">試用這個方案</a></div>
-    <div class="plan"><h3>Pro</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 1,000 位</div><div class="cap">月租即將公布</div><a class="btn line small need-signup" href="/signup?plan=Pro" style="margin-top:10px">試用這個方案</a></div>
+    <div class="plan"><h3>Free</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 20 位</div><div class="cap">免費版</div><a class="btn line small need-signup" href="/signup?plan=Free" style="margin-top:10px">免費開始</a></div>
+    <div class="plan hot"><h3>Lite</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 100 位</div><div class="cap">試用期間免費</div><a class="btn green small need-signup" href="/signup?plan=Lite" style="margin-top:10px">試用這個方案</a></div>
+    <div class="plan"><h3>Plus</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 300 位</div><div class="cap">月租即將公布</div></div>
+    <div class="plan"><h3>Premium</h3><div class="cap" style="font-size:22px;font-weight:800;color:#2b2418;margin:8px 0">熟客 2,000 位</div><div class="cap">月租即將公布</div></div>
   </div>
-  <div class="note">試用期間免費，試用期間不收費；試用結束前會先公布月租價格，由你決定要不要續用，不會自動扣款。LINE 官方帳號本身的訊息費用由你的官方帳號負擔，輕用量通常在免費額度內。</div>
+  <div class="note">試用期間可選 Free 或 Lite，都不收費；熟客變多再升級 Plus 或 Premium。試用結束前會先公布月租價格，由你決定要不要續用，不會自動扣款。LINE 官方帳號本身的訊息費用由你的官方帳號負擔，輕用量通常在免費額度內。</div>
 </div></section>
 
 <section class="alt" id="faq"><div class="wrap">
@@ -189,7 +190,7 @@ svg{max-width:100%;height:auto;display:block}
   <details><summary>通知訊息是用誰的名義發的？</summary><p>預約表單和確認訊息都用你自己的官方帳號、你的品牌名稱發出。客人面對的是你，載客的服務也由你負責。</p></details>
   <details><summary>不想用了怎麼辦？</summary><p>通知我們停用即可，官方帳號還是你的。要先提醒你：開通時，你官方帳號的 Messaging API 會接到平台的服務提供者（Provider），LINE 規定選了不能改，所以離開後這個官方帳號不能再接其他預約系統。開通前請先想好。</p></details>
   <details><summary>我的官方帳號已經接過別的系統了？</summary><p>如果你的官方帳號已經開過 Messaging API，就沒辦法直接照上面的方式開通。請先跟我們討論，我們會說明可以怎麼做。</p></details>
-  <details><summary>免費試用要先綁信用卡或付款嗎？</summary><p>不用。試用期間不收任何費用，試用期滿要不要續用，你再決定。</p></details>
+  <details><summary>免費試用要先綁信用卡或付款嗎？</summary><p>不用。試用期間不收任何費用（選 Free 免費版一直都不用付），試用期滿要不要續用，你再決定。</p></details>
   <details><summary>客人要下載什麼嗎？</summary><p>不用。客人在 LINE 裡點你的選單就能預約，查詢和取消也都在 LINE 裡。</p></details>
   <details><summary>訂單紀錄會保存多久？</summary><p>訂單保存 2 年，你可以在後台匯出。</p></details>
   <details><summary>熟客位數用完了怎麼辦？</summary><p>「熟客位數」是能跟你預約的客人人數。不夠用時，換到人數更多的方案就好。</p></details>

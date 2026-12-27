@@ -35,7 +35,7 @@ globalThis.fetch = async (url, opt = {}) => {
 const B = "https://x.test";
 const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
 const db = new D1(); db.exec(fs.readFileSync(path.join(here, "..", "schema.sql"), "utf8"));
-const env = { BOOKINGS: new KV(), DB: db, DATA_MODE: "d1", SECRETS_KEY: key, LINE_TOKEN: "FELIX-ENV-TOKEN", ADMIN_KEY: "secret", ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
+const env = { BOOKINGS: new KV(), DB: db, DATA_MODE: "d1", SECRETS_KEY: key, LINE_TOKEN: "FELIX-ENV-TOKEN", ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
 const waits = []; const ctx = { waitUntil(p){ waits.push(p); } };
 const call = (p, opt = {}) => worker.fetch(new Request(B + p, opt), env, ctx);
 const J = (method, body, extra = {}) => ({ method, headers: { "Content-Type": "application/json", ...extra }, body: JSON.stringify(body) });
@@ -124,11 +124,11 @@ r = await call("/admin/data?driver=nobody", { headers: { Cookie: fsA } }); ok(r.
 
 // ---- 名額各自計算 ----
 await call("/admin/drivers/wang/tier", J("POST", { tier: "Lite" }, { Cookie: fsA }));
-for (let i = 0; i < 98; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('wang',?,'x')").run("Ufill" + i);
-r = await book("wang", { ...base, datetime: tw(4, "09:00") }, "Unewbie", "2000000001"); ok(r.status === 403 && (await r.json()).error === "customer_limit", "wang Lite 99 full -> new customer blocked");
+for (let i = 0; i < 99; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('wang',?,'x')").run("Ufill" + i);
+r = await book("wang", { ...base, datetime: tw(4, "09:00") }, "Unewbie", "2000000001"); ok(r.status === 403 && (await r.json()).error === "customer_limit", "wang Lite 100 full -> new customer blocked");
 r = await book("felix", { ...base, datetime: tw(4, "09:00") }, "Unewbie", "2013437791"); ok(r.status === 200, "felix quota unaffected by wang");
 r = await call("/admin/drivers", { headers: { Cookie: fsA } }); j = await r.json(); const w = j.drivers.find(d => d.id === "wang");
-ok(w.customers === 99 && w.limit === 99 && w.active === 1, "driver list shows quota usage");
+ok(w.customers === 100 && w.limit === 100 && w.active === 1, "driver list shows quota usage");
 
 // ---- 停用 ----
 await call("/admin/drivers/wang/status", J("POST", { status: "suspended" }, { Cookie: fsA }));

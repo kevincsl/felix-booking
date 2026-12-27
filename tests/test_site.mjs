@@ -33,14 +33,15 @@ ok(h.includes("<title>計程車熟客預約系統") && h.includes('name="descrip
 ok(h.includes('href="https://driver.mirai.tw/"') && h.includes("https://driver.mirai.tw/site/icon.png"), "canonical 與 og:image 用目前網域");
 ok(!h.includes("__ORIGIN__") && !h.includes("__CONTACT_URL__"), "樣板佔位都有填掉");
 ok(h.includes('href="/admin"'), "有司機後台入口 /admin");
-for (const s of ["熟客 99 位", "熟客 299 位", "熟客 1,000 位", "不抽成", "即將公布", "前 3 個月免費試用", "不會自動扣款"]) ok(h.includes(s), "收費區有「" + s + "」");
+for (const s of ["<h3>Free</h3>", "熟客 20 位", "<h3>Lite</h3>", "熟客 100 位", "<h3>Plus</h3>", "熟客 300 位", "<h3>Premium</h3>", "熟客 2,000 位", "試用期間可選 Free 或 Lite", "不抽成", "即將公布", "不會自動扣款"]) ok(h.includes(s), "收費區有「" + s + "」");
+ok(!h.includes("<h3>Pro</h3>") && !h.includes("熟客 99 位"), "舊方案名稱與名額已拿掉");
 ok(!h.includes("元／月") && !/>\s*(99|299|699)\s*</.test(h), "官網不顯示月租價格");
 for (const s of ["不代你回覆", "隨時可以", "Provider", "不能再接其他預約系統", "一對一對話"]) ok(h.includes(s), "FAQ 誠實說明有「" + s + "」");
 for (const s of ["衝突", "黑名單", "凍結", "熟客管理", "確認"]) ok(h.includes(s), "功能列表有「" + s + "」");
 ok(!/退休|教師/.test(h), "沒有退休教師賣點");
 ok(h.includes(".need-contact{display:none!important}"), "沒設 SITE_CONTACT_URL 時「聯絡我們」按鈕隱藏");
 ok(h.includes(".need-signup{display:none!important}"), "沒開 SIGNUP 時「申請免費試用」按鈕隱藏");
-r = await call(SITE + "/", {}, { ...env, SIGNUP: "mock" }); h = await r.text(); ok(!h.includes(".need-signup{display:none") && h.includes('href="/signup?plan=Plus"'), "SIGNUP=mock 時顯示申請按鈕");
+r = await call(SITE + "/", {}, { ...env, SIGNUP: "mock" }); h = await r.text(); ok(!h.includes(".need-signup{display:none") && h.includes('href="/signup?plan=Free"') && h.includes('href="/signup?plan=Lite"') && !h.includes('href="/signup?plan=Plus"'), "SIGNUP=mock 時顯示申請按鈕（只有 Free、Lite 可試用）");
 r = await call(SITE + "/index.html"); ok(r.status === 200, "/index.html 也是官網");
 r = await call(SITE + "/", { method: "HEAD" }); ok(r.status === 200 && (await r.text()) === "", "HEAD / 回 200 無內容");
 

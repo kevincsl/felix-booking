@@ -35,7 +35,7 @@ globalThis.fetch = async (url, opt = {}) => {
 const B = "https://x.test";
 const key = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
 const db = new D1(); db.exec(fs.readFileSync(path.join(here, "..", "schema.sql"), "utf8"));
-const env = { BOOKINGS: new KV(), DB: db, DATA_MODE: "d1", SECRETS_KEY: key, LINE_TOKEN: "FELIX-ENV-TOKEN", ADMIN_KEY: "secret", ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
+const env = { BOOKINGS: new KV(), DB: db, DATA_MODE: "d1", SECRETS_KEY: key, LINE_TOKEN: "FELIX-ENV-TOKEN", ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
 const waits = []; const ctx = { waitUntil(p){ waits.push(p); } };
 const call = (p, opt = {}) => worker.fetch(new Request(B + p, opt), env, ctx);
 const J = (method, body, extra = {}) => ({ method, headers: { "Content-Type": "application/json", ...extra }, body: JSON.stringify(body) });
@@ -86,7 +86,7 @@ ok(JSON.stringify(j.cities) === JSON.stringify(["台中市", "台北市", "高�
 [res, j] = await G("status=active"); ok(j.total === 1 && j.drivers[0].id === "felix", "filter status");
 // ---- 名額快滿 ----
 for (let i = 0; i < 90; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('d010',?,'x')").run("Un" + i);
-[res, j] = await G("flag=near_limit"); ok(j.total === 1 && j.drivers[0].id === "d010" && j.stats.nearLimit === 1, "near limit flagged (90/99)");
+[res, j] = await G("flag=near_limit"); ok(j.total === 1 && j.drivers[0].id === "d010" && j.stats.nearLimit === 1, "near limit flagged (90/100)");
 // ---- 批次 ----
 const ids = Array.from({ length: 30 }, (_, i) => "d" + String(i).padStart(3, "0"));
 r = await call("/admin/drivers/batch", J("POST", { ids, action: "tier", value: "Plus" }, { Cookie: fsA })); j = await r.json();

@@ -14,15 +14,15 @@ button.ghost{background:#f1e8d5;color:#6b5220}button.green{background:#06c755}
 .stat b{font-size:26px;display:block;color:#6b5220}
 </style></head><body>
 <div style="display:flex;justify-content:space-between;align-items:center"><h1>🚕 計程車熟客預約系統</h1><button id="gear" onclick="toggleSettings()" style="font-size:24px;background:none;margin:0;padding:6px" title="司機設定">⚙️</button></div><div id="settingsPanel" style="display:none"></div><div class="sub">訂單・熟客・排程衝突，一頁看完</div>
-<div id="meBar" class="muted" style="display:none;margin:6px 0"></div><div id="login" class="card"><button class="green" id="lineBtn" onclick="location.href='/admin/login'" style="display:none">用 LINE 登入</button><div id="keyBox" style="display:none;margin-top:10px"><input type="password" id="k" placeholder="管理密碼（過渡期）" style="width:60%"> <button onclick="keyLogin()">進入</button></div><div id="loginMsg" class="muted"></div></div><div id="out"></div>
+<div id="meBar" class="muted" style="display:none;margin:6px 0"></div><div id="login" class="card"><button class="green" id="lineBtn" onclick="location.href='/admin/login'" style="display:none">用 LINE 登入</button><div id="loginMsg" class="muted"></div></div><div id="out"></div>
 <script>if("serviceWorker"in navigator)navigator.serviceWorker.register("/admin/sw.js");
 const ST={pending:"待確認",confirmed:"已確認",completed:"已完成",cancelled:"已取消",noshow:"No-Show"};
 async function setStatus(id,status){
-await fetch("/admin/bookings/"+id+"/status"+DQ(),{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify({status})});load();}
+await fetch("/admin/bookings/"+id+"/status"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status})});load();}
 async function saveCust(uid){
-await fetch("/admin/customers/"+uid+DQ(),{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify({callName:document.getElementById("cn-"+uid).value,note:document.getElementById("nt-"+uid).value})});load();}
+await fetch("/admin/customers/"+uid+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callName:document.getElementById("cn-"+uid).value,note:document.getElementById("nt-"+uid).value})});load();}
 async function custAction(uid,patch){
-await fetch("/admin/customers/"+uid+DQ(),{method:"POST",headers:{...AH(),"Content-Type":"application/json"},body:JSON.stringify(patch)});load();}
+await fetch("/admin/customers/"+uid+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(patch)});load();}
 function exportOrders(fmt){const bs=window.__bookings||[];
 const stamp=new Date().toISOString().slice(0,10);
 let blob,name;
@@ -64,7 +64,7 @@ else list=list.slice().sort((x,y)=>x.last<y.last?1:-1);
 document.getElementById("custList").innerHTML=list.slice(0,50).map(c=>window.__custCard(c)).join("")||'<div class="card">沒有符合的客戶</div>';
 document.getElementById("custCount").textContent="顯示 "+Math.min(list.length,50)+" / 共 "+list.length+" 位";}
 async function load(){
-const r=await fetch("/admin/data"+DQ(),{headers:AH()});if(r.status===401){sessionStorage.removeItem("ak");showLogin("請先登入");return;}if(r.status===400||r.status===404){showDashboard();return;}if(!r.ok){toast("讀取失敗，請稍後再試");return;}
+const r=await fetch("/admin/data"+DQ());if(r.status===401){showLogin("請先登入");return;}if(r.status===400||r.status===404){showDashboard();return;}if(!r.ok){toast("讀取失敗，請稍後再試");return;}
 const j=await r.json();window.__settings=j.settings||{};window.__me=j.me;renderMe(j.me,j.driver);document.getElementById("gear").style.display="";document.getElementById("login").style.display="none";
 window.__bookings=j.bookings;const upcoming=j.bookings.filter(b=>b.status==="pending"||b.status==="confirmed").sort((a,b)=>a.datetime<b.datetime?-1:1);
 const warns=conflicts(upcoming);
@@ -79,7 +79,7 @@ document.getElementById("out").innerHTML=
 '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">'+tabs.map((t,i)=>'<button class="tabbtn" id="tab-'+i+'" onclick="showTab('+i+')" style="flex:1;min-width:64px;background:'+(i===0?"#8a6d3b":"#f1e8d5")+';color:'+(i===0?"#fff":"#6b5220")+'">'+t[0]+'</button>').join("")+'</div>'+
 tabs.map((t,i)=>'<div class="tabpanel" id="panel-'+i+'" style="display:'+(i===0?"block":"none")+'">'+t[1]+'</div>').join("");
 filterOrders();filterCustomers();
-const _lim0={Lite:99,Plus:299,Pro:1000};const _tier=_lim0[(window.__settings||{}).tier]?window.__settings.tier:'Lite';const _lim=_lim0[_tier];
+const _tier=TIER_LIM[(window.__settings||{}).tier]?window.__settings.tier:'Lite';const _lim=TIER_LIM[_tier];
 document.getElementById('custUsage').textContent=_tier+' 版：'+(window.__customers||[]).length+' / '+_lim+' 位';}
 let myPos=null;
 function toggleDetail(id){const el=document.getElementById("dt-"+id);if(!el)return;
@@ -106,10 +106,10 @@ document.querySelectorAll(".tabbtn").forEach((b,k)=>{b.style.background=k===i?"#
 function toggleSettings(){const p=document.getElementById("settingsPanel"),o=document.getElementById("out");
 const open=p.style.display==="none";p.style.display=open?"block":"none";o.style.display=open?"none":"block";}
 async function saveSettings(){const body={};document.querySelectorAll("#settingsPanel input[id^='set-']").forEach(el=>body[el.id.slice(4)]=el.value.trim());
-const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify(body)});
+const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
 toast(r.ok?"設定已儲存":"儲存失敗");if(r.ok)load();}
 async function resetSettings(){if(!await ask("確定重製所有司機設定回預設值？"))return;
-await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({reset:true})});
+await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({reset:true})});
 toast("已重製回預設值");load();}
 function navBtns(b){const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.616321"};
 const going=b.dir==="送機"||b.dir==="送站";
@@ -174,6 +174,7 @@ const ok=document.createElement("button");ok.textContent="確定";const no=docum
 const done=v=>{bg.remove();res(v);};ok.onclick=()=>done(true);no.onclick=()=>done(false);box.append(ok,no);bg.append(box);document.body.append(bg);});}
 async function askThen(msg,fn){if(await ask(msg))fn();}
 function DQ(){const d=sessionStorage.getItem("drv");return d?"?driver="+encodeURIComponent(d):"";}
+const TIERS=["Free","Lite","Plus","Premium"],TIER_LIM={Free:20,Lite:100,Plus:300,Premium:2000};
 const STATUS_NAME={active:"開通中",suspended:"已停用",pending:"待開通"};
 const LINE_FIELDS=[["loginChannelId","LINE Login Channel ID（用平台共用 LIFF 就留空）"],["liffId","LIFF ID（用平台共用 LIFF 就留空）"],["messagingToken","Messaging API Channel access token"],["channelSecret","Messaging API Channel secret"]];
 async function api(url,body){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)toast(j.message||j.error||"失敗");return r.ok;}
@@ -189,7 +190,7 @@ document.getElementById("login").style.display="none";renderMe(window.__me||{rol
 document.getElementById("settingsPanel").style.display="none";const out=document.getElementById("out");out.style.display="block";document.getElementById("gear").style.display="none";
 const st=j.stats||{},queue=j.queue||[],cities=j.cities||[],drivers=j.drivers||[];
 const sel=(id,cur,opts)=>"<select id='"+id+"' style='padding:10px' onchange=\"setDQ('"+id.slice(2)+"',this.value)\">"+opts.map(o=>"<option value='"+esc(o[0])+"'"+(o[0]===cur?" selected":"")+">"+esc(o[1])+"</option>").join("")+"</select> ";
-const tierSel=d=>"<select id='tier-"+esc(d.id)+"' style='padding:10px'>"+["Lite","Plus","Pro"].map(x=>"<option"+(x===d.tier?" selected":"")+">"+x+"</option>").join("")+"</select>";
+const tierSel=d=>"<select id='tier-"+esc(d.id)+"' style='padding:10px'>"+TIERS.map(x=>"<option"+(x===d.tier?" selected":"")+">"+x+"</option>").join("")+"</select>";
 const lineSum=l=>LINE_FIELDS.map(f=>esc(f[1].split(" ").pop())+(l&&l[f[0]]?" ✓":" ✗")).join("　");
 const statBox=(n,label,flag)=>"<div class='stat'"+(flag?" style='cursor:pointer' onclick=\"setDQ('flag','"+flag+"')\"":"")+"><b>"+num0(n)+"</b>"+esc(label)+"</div>";
 let h="<h2>司機管理（管理者）</h2>"+(j.secretsKey?"":"<div class='card' style='background:#fff3e0'>Worker 還沒設定 SECRETS_KEY，暫時不能儲存司機的 LINE 設定。</div>")+
@@ -202,12 +203,12 @@ h+="<div class='card' style='background:#eefaf2'><b>線上申請免費試用（"
 if(queue.length)h+="<div class='card' style='background:#fff8e6'><b>待開通佇列（"+queue.length+"）</b>"+queue.map(q=>"<div style='margin-top:6px'>"+esc(q.brand||q.id)+"（"+esc(q.id)+"）　<span class='muted'>"+esc(String(q.createdAt||"").slice(0,10))+"</span>　"+(q.ready?"<b style='color:#1e7d32'>設定齊全，可以開通</b> <button onclick=\"setDrvStatus('"+esc(q.id)+"','active')\">開通</button>":"<span class='muted'>還缺："+esc((q.missing||[]).join("、"))+"</span>")+"</div>").join("")+"</div>";
 h+="<div class='card'><input id='dq-q' placeholder='搜尋代號、品牌、聯絡人、電話' value='"+esc(DQS.q)+"' style='width:60%' onkeydown=\"if(event.key==='Enter')setDQ('q',this.value)\"> <button onclick=\"setDQ('q',document.getElementById('dq-q').value)\">搜尋</button><br>"+
 sel("f-status",DQS.status,[["","全部狀態"],["active","開通中"],["pending","待開通"],["suspended","已停用"]])+
-sel("f-tier",DQS.tier,[["","全部等級"],["Lite","Lite"],["Plus","Plus"],["Pro","Pro"]])+
+sel("f-tier",DQS.tier,[["","全部等級"]].concat(TIERS.map(x=>[x,x+"（"+TIER_LIM[x].toLocaleString()+" 位）"])))+
 sel("f-city",DQS.city,[["","全部城市"]].concat(cities.map(c=>[c,c])))+
 sel("f-flag",DQS.flag,[["","全部提醒"]].concat(Object.keys(FLAG_NAME).map(k=>[k,FLAG_NAME[k]])))+
 "<button class='ghost' onclick=\"Object.assign(DQS,{q:'',status:'',tier:'',city:'',flag:'',page:1});showDashboard(true)\">清除條件</button><button class='ghost' onclick='exportDrivers()'>⬇ 匯出名單</button>"+
 "<div class='muted'>符合 "+num0(j.total)+" 位，第 "+num0(j.page)+" / "+num0(j.pages)+" 頁</div></div>";
-h+="<div class='card' id='batchBar'><label><input type='checkbox' onchange='selPage(this.checked)'> 全選本頁</label>　已選 <b id='selCount'>"+SEL.size+"</b> 位　<select id='batchTier' style='padding:10px'><option>Lite</option><option>Plus</option><option>Pro</option></select><button class='ghost' onclick=\"batchDo('tier')\">批次改等級</button><button class='ghost' onclick=\"batchDo('active')\">批次開通</button><button class='ghost' style='color:#b03a2e' onclick=\"batchDo('suspended')\">批次停用</button><button class='ghost' onclick='SEL.clear();showDashboard(true)'>取消選取</button></div>";
+h+="<div class='card' id='batchBar'><label><input type='checkbox' onchange='selPage(this.checked)'> 全選本頁</label>　已選 <b id='selCount'>"+SEL.size+"</b> 位　<select id='batchTier' style='padding:10px'>"+TIERS.map(x=>"<option>"+x+"</option>").join("")+"</select><button class='ghost' onclick=\"batchDo('tier')\">批次改等級</button><button class='ghost' onclick=\"batchDo('active')\">批次開通</button><button class='ghost' style='color:#b03a2e' onclick=\"batchDo('suspended')\">批次停用</button><button class='ghost' onclick='SEL.clear();showDashboard(true)'>取消選取</button></div>";
 window.__pageIds=drivers.map(d=>d.id);
 h+=drivers.map(d=>"<div class='card'"+(d.flags.length?" style='border-left:5px solid #e0a100'":"")+"><label><input type='checkbox' class='dsel' data-id='"+esc(d.id)+"'"+(SEL.has(d.id)?" checked":"")+" onchange='selOne(this)'> <b>"+esc(d.brand||d.id)+"</b>（"+esc(d.id)+"）</label>　"+esc(STATUS_NAME[d.status]||d.status)+
 (d.flags.length?"<br>"+d.flags.map(f=>"<span class='st pending'>"+esc(FLAG_NAME[f]||f)+"</span>").join(" "):"")+
@@ -269,39 +270,36 @@ async function bindAcct(id,remove){const v=document.getElementById("acct-"+id).v
 if(remove&&!await ask("移除這個後台帳號？"))return;if(await api("/admin/drivers/"+id+"/accounts",{lineUserId:v,remove})){toast(remove?"已移除":"已綁定");showDashboard(true);}}
 async function createDriver(){const id=document.getElementById("nd-id").value.trim().toLowerCase(),brand=document.getElementById("nd-brand").value.trim(),phone=document.getElementById("nd-phone").value.trim(),city=document.getElementById("nd-city").value.trim();
 if(await api("/admin/drivers",{id,brand,phone,city})){toast("已新增 "+id);showDashboard(true);}}
-function AH(){const k=sessionStorage.getItem("ak");return k?{"x-admin-key":k}:{};}
 function showLogin(msg){document.getElementById("login").style.display="";document.getElementById("out").innerHTML="";document.getElementById("meBar").style.display="none";document.getElementById("loginMsg").textContent=msg||"";}
-function keyLogin(){sessionStorage.setItem("ak",document.getElementById("k").value);document.getElementById("k").value="";load();}
-async function logout(){sessionStorage.removeItem("ak");await fetch("/admin/logout",{method:"POST"});location.reload();}
+async function logout(){await fetch("/admin/logout",{method:"POST"});location.reload();}
 function renderMe(me,drv){me=me||{};const el=document.getElementById("meBar");el.style.display="";el.textContent="";
-el.append(document.createTextNode((me.name?me.name+"・":"")+(me.role==="admin"?"管理者":"司機")+(me.via==="key"?"（管理密碼登入）":"（LINE 登入）")+"　"));
+el.append(document.createTextNode((me.name?me.name+"・":"")+(me.role==="admin"?"管理者":"司機")+"（LINE 登入）"+"　"));
 const b=document.createElement("button");b.className="ghost";b.textContent="登出";b.onclick=logout;el.append(b);
 if(me.role==="admin"&&drv){const v=document.createElement("div");v.style.margin="6px 0";
 v.append(document.createTextNode("正在查看司機："+drv.id+"（管理者查看會留下紀錄）　"));
 const back=document.createElement("button");back.textContent="回司機清單";back.onclick=()=>showDashboard();v.append(back);el.append(v);}}
 function tierBox(j){if(!j.me||j.me.role!=="admin")return "";const t=(j.settings||{}).tier||"Lite";
-return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' style='padding:10px'>"+["Lite","Plus","Pro"].map(x=>"<option"+(x===t?" selected":"")+">"+x+"</option>").join("")+"</select> <button onclick='saveTier()'>儲存等級</button>"+(j.driver&&j.driver.id==="felix"?migrateBox(j):"");}
+return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' style='padding:10px'>"+TIERS.map(x=>"<option"+(x===t?" selected":"")+">"+x+"</option>").join("")+"</select> <button onclick='saveTier()'>儲存等級</button>"+(j.driver&&j.driver.id==="felix"?migrateBox(j):"");}
 const MODE_NAME={kv:"KV（現行）",dual:"雙寫（讀 KV，寫 KV＋D1）",d1:"D1（讀 D1，寫 D1＋KV）",d1only:"只用 D1"};
 function migrateBox(j){return "<h3>資料庫搬遷（D1）</h3><div class='muted'>目前模式："+esc(MODE_NAME[j.dataMode]||j.dataMode||"")+(j.d1Bound?"":"（尚未綁定 D1）")+"</div>"+
 (j.d1Bound?"<button onclick='runMigrate()'>把 KV 資料搬到 D1</button><button class='ghost' onclick='runVerify()'>比對 KV 與 D1</button>":"")+"<pre id='migOut' style='white-space:pre-wrap;font-size:13px'></pre>";}
 async function runMigrate(){const out=document.getElementById("migOut");out.textContent="搬遷中…";let cursor=0;
-for(;;){const r=await fetch("/admin/migrate",{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({cursor})});
+for(;;){const r=await fetch("/admin/migrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({cursor})});
 const j=await r.json().catch(()=>({}));if(!r.ok){out.textContent="搬遷失敗："+(j.message||j.error||r.status);return;}
 out.textContent="已搬 "+j.migrated+" / "+j.total+" 筆訂單";if(j.done)break;cursor=j.next;}
 out.textContent+="，完成。接著按「比對 KV 與 D1」。";}
 async function runVerify(){const out=document.getElementById("migOut");out.textContent="比對中…";
-const r=await fetch("/admin/migrate/verify",{headers:AH()});const j=await r.json().catch(()=>({}));
+const r=await fetch("/admin/migrate/verify");const j=await r.json().catch(()=>({}));
 if(!r.ok){out.textContent="比對失敗："+(j.message||j.error||r.status);return;}
 out.textContent=(j.ok?"✅ 一致":"⚠️ 不一致")+"\n訂單 KV "+j.bookings.kv+"／D1 "+j.bookings.d1+"\n進行中 KV "+j.active.kv+"／D1 "+j.active.d1+"\n客人 KV "+j.customers.kv+"／D1 "+j.customers.d1+"\n設定一致："+(j.settingsEqual?"是":"否")+
 (j.missingInD1.length?"\nD1 缺少："+j.missingInD1.join(", "):"")+(j.extraInD1.length?"\nD1 多出："+j.extraInD1.join(", "):"")+(j.different.length?"\n內容不同："+j.different.join(", "):"")+(j.metaDiff.length?"\n熟客資料不同："+j.metaDiff.length+" 位":"");}
-async function saveTier(){const r=await fetch("/admin/tier"+DQ(),{method:"POST",headers:{"Content-Type":"application/json",...AH()},body:JSON.stringify({tier:document.getElementById("tierSel").value})});
+async function saveTier(){const r=await fetch("/admin/tier"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({tier:document.getElementById("tierSel").value})});
 toast(r.ok?"等級已更新":"更新失敗");if(r.ok)load();}
 // 舊版把管理密碼與「生物辨識」存在手機裡，這裡清掉
-localStorage.removeItem("ak");localStorage.removeItem("bioCred");
+localStorage.removeItem("ak");localStorage.removeItem("bioCred");sessionStorage.removeItem("ak");
 (async()=>{let w={};try{const r=await fetch("/admin/whoami");if(r.ok)w=await r.json();}catch(_){}
 document.getElementById("lineBtn").style.display=w.lineLogin?"":"none";
-document.getElementById("keyBox").style.display=w.keyLogin?"":"none";
-if(!w.lineLogin&&!w.keyLogin)document.getElementById("loginMsg").textContent="後台登入尚未設定";
+if(!w.lineLogin)document.getElementById("loginMsg").textContent="後台登入尚未設定";
 if(w.loggedIn&&w.role==="admin"){window.__me={role:"admin",name:w.name,via:w.via};if(sessionStorage.getItem("drv"))load();else showDashboard();}
-else if(w.loggedIn||sessionStorage.getItem("ak"))load();})();
+else if(w.loggedIn)load();})();
 </script></body></html>

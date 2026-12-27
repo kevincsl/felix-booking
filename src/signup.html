@@ -52,7 +52,7 @@ button:disabled{background:#c9c2b4}
 <div class="card">
   <h2>1. 選方案</h2>
   <div class="plans" id="plans"></div>
-  <p class="muted" style="margin-top:10px">方案的差別是能跟你預約的熟客人數。月租價格會在試用結束前公布，到時再決定要不要續用。</p>
+  <p class="muted" style="margin-top:10px">試用期間可選 Free 或 Lite，都免費；熟客更多可以之後升級 Plus（300 位）或 Premium（2,000 位）。月租價格會在試用結束前公布，到時再決定要不要續用。</p>
 </div>
 
 <div class="card">
@@ -80,7 +80,7 @@ button:disabled{background:#c9c2b4}
     <li>用手機下載「LINE 官方帳號」App，建立官方帳號，名稱用你的品牌。</li>
     <li>聯絡時，我們會請你在 App 裡：帳號設定 → 權限管理 → 新增成員 → 管理員，把邀請連結傳給我們。</li>
   </ol>
-  <p class="muted" style="margin-top:8px">試用 3 個月不收費。</p>
+  <p class="muted" style="margin-top:8px">試用期間不收費。</p>
   <p style="margin-top:12px"><a href="/">回首頁</a></p>
 </div>
 </main>
@@ -89,7 +89,9 @@ const PLANS=__PLANS__, TRIAL=__TRIAL__;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const want=new URLSearchParams(location.search).get("plan");
-$("plans").innerHTML=PLANS.map((p,i)=>"<label class='plan'><input type='radio' name='plan' value='"+esc(p.id)+"'"+((want?want===p.id:i===1)?" checked":"")+"><div><b>"+esc(p.id)+"</b>　熟客 "+esc(p.limit.toLocaleString())+" 位<small>前 "+TRIAL+" 個月免費，之後月租價格即將公布</small></div></label>").join("");
+const pick=PLANS.some(p=>p.id===want)?want:"Lite"; // 舊連結帶 Plus、Pro 等試用沒有的方案，就預設 Lite
+const PLAN_NOTE={Free:"免費版，不用付款",Lite:"試用期間免費，之後月租價格即將公布"};
+$("plans").innerHTML=PLANS.map(p=>"<label class='plan'><input type='radio' name='plan' value='"+esc(p.id)+"'"+(p.id===pick?" checked":"")+"><div><b>"+esc(p.id)+"</b>　熟客 "+esc(p.limit.toLocaleString())+" 位<small>"+esc(PLAN_NOTE[p.id]||"")+"</small></div></label>").join("");
 function check(){
   const phone=$("phone").value.replace(/\D/g,"");
   const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("agree").checked&&document.querySelector("input[name=plan]:checked");

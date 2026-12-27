@@ -36,7 +36,7 @@ globalThis.fetch = async (url, opt = {}) => {
   throw new Error("unexpected fetch " + u);
 };
 const B = "https://x.test";
-const env = { BOOKINGS: new KV(), ADMIN_KEY: "secret", ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
+const env = { BOOKINGS: new KV(), ADMIN_LOGIN_CHANNEL_ID: "ADMINCH", ADMIN_LOGIN_CHANNEL_SECRET: "s", ADMIN_LINE_USER_IDS: "Uadmin" };
 const ctx = { waitUntil(){} };
 const call = (p, opt = {}) => worker.fetch(new Request(B + p, opt), env, ctx);
 const tw = (d, hm) => new Date(Date.now() + 8 * 3600e3 + d * 86400e3).toISOString().slice(0, 10) + " " + hm;
@@ -81,7 +81,7 @@ r = await call("/admin/migrate", { method: "POST", headers: { Cookie: fs1, "Cont
 const db = new D1(); db.exec(fs.readFileSync(path.join(here, "..", "schema.sql"), "utf8")); env.DB = db; env.DATA_MODE = "dual";
 r = await call("/admin/migrate", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: "{}" }); ok(r.status === 200 || r.status === 403, "migrate reachable");
 // 角色：driver 不能搬
-r = await call("/admin/migrate", { method: "POST", headers: { "x-admin-key": "secret", "Content-Type": "application/json" }, body: "{}" }); ok(r.status === 403, "key-login (driver) cannot migrate");
+r = await call("/admin/migrate", { method: "POST", headers: { "x-admin-key": "secret", "Content-Type": "application/json" }, body: "{}" }); ok(r.status === 401, "old admin key header cannot migrate (key login removed)");
 let cursor = 0, steps = 0; do { kvOps = 0; r = await call("/admin/migrate", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json", Origin: B }, body: JSON.stringify({ cursor }) }); j = await r.json(); cursor = j.next; steps++; ok(kvOps < 1000, `  step ${steps}: ${j.migrated}/${j.total}, KV ops ${kvOps}`); } while (!j.done && steps < 20);
 ok(j.done && j.total === 121, "migration done (121 bookings)");
 r = await call("/admin/migrate/verify", { headers: { Cookie: fs1 } }); j = await r.json();
@@ -108,7 +108,7 @@ ok(!K.get("sync-errors"), "dual: no sync errors");
 env.DATA_MODE = "d1";
 r = await call("/admin/data?driver=felix", { headers: { Cookie: fs1 } }); j = await r.json(); ok(j.dataMode === "d1" && j.bookings.length === 122, "d1: admin list from D1 (" + j.bookings.length + ")");
 ok(j.bookings[0].id === newId, "d1: newest first like KV");
-ok(j.settings.plate === "ABC-1234" && j.settings.tier === "Pro", "d1: settings from D1");
+ok(j.settings.plate === "ABC-1234" && j.settings.tier === "Premium", "d1: settings from D1 (old Pro shown as Premium)");
 ok(j.customers.find(c => c.userId === "Uold2").callName === "王大哥", "d1: meta from D1");
 // 衝突檢查（act001 在 2 天後 10:00）
 r = await book({ ...base, datetime: tw(2, "10:20") }, "Uold1"); ok(r.status === 409, "d1: conflict with active booking detected");
@@ -134,15 +134,15 @@ ok(kvOps < 15 && db.queries < 50, "d1: booking cost bounded");
 // ---- 6. 名額：同一個交易內檢查 ----
 await call("/admin/tier?driver=felix", { method: "POST", headers: { Cookie: fs1, "Content-Type": "application/json" }, body: JSON.stringify({ tier: "Lite" }) });
 const n0 = db.db.prepare("SELECT COUNT(*) n FROM customers WHERE driver_id='felix'").get().n;
-for (let i = n0; i < 99; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('felix',?, '2026-01-01')").run("Ufill" + i);
-r = await book({ ...base, datetime: tw(6, "16:00") }, "Ubrandnew"); j = await r.json(); ok(r.status === 403 && j.error === "customer_limit", "d1: new customer blocked at Lite 99");
+for (let i = n0; i < 100; i++) db.db.prepare("INSERT INTO customers (driver_id,line_user_id,first_seen_at) VALUES ('felix',?, '2026-01-01')").run("Ufill" + i);
+r = await book({ ...base, datetime: tw(6, "16:00") }, "Ubrandnew"); j = await r.json(); ok(r.status === 403 && j.error === "customer_limit", "d1: new customer blocked at Lite 100");
 ok(!db.db.prepare("SELECT 1 FROM customers WHERE line_user_id='Ubrandnew'").get() && !db.db.prepare("SELECT 1 FROM bookings WHERE line_user_id='Ubrandnew'").get(), "d1: nothing written when over limit");
 r = await book({ ...base, datetime: tw(6, "18:00") }, "Uold1"); ok(r.status === 200, "d1: existing customer still allowed");
 // 直接測交易：bookingContext 之後才滿額的競態
 const before = db.db.prepare("SELECT COUNT(*) n FROM customers").get().n;
-ok(before === 99, "customers at limit (" + before + ")");
-// 競態：預檢時看到 98 位（另一位新客人同時搶到第 99 位），交易內仍要擋下
-db.fakeCount = 98;
+ok(before === 100, "customers at limit (" + before + ")");
+// 競態：預檢時看到 99 位（另一位新客人同時搶到第 100 位），交易內仍要擋下
+db.fakeCount = 99;
 r = await book({ ...base, datetime: tw(6, "20:00") }, "Urace"); j = await r.json();
 ok(r.status === 403 && j.error === "customer_limit" && !db.db.prepare("SELECT 1 FROM bookings WHERE line_user_id='Urace'").get() && !db.db.prepare("SELECT 1 FROM customers WHERE line_user_id='Urace'").get(), "d1: limit enforced inside the batch transaction (race)");
 // 管理者在 D1 admins 表也算

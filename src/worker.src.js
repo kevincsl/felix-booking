@@ -24,8 +24,11 @@ const ajson = (o, s = 200, extra = {}) => new Response(JSON.stringify(o), { stat
 // ---------- 輸入驗證 ----------
 const TYPES = { "機場接送": ["送機", "接機"], "高鐵接送": ["送站", "接站"], "長程接送": [""] };
 const ADDR_LABELS = ["上車地址", "目的地地址"];
-const TIER_LIMIT = { Lite: 99, Plus: 299, Pro: 1000 };
-const tierOf = s => (s && TIER_LIMIT[s.tier]) ? s.tier : "Lite"; // 缺值一律 Lite
+// 方案（使用者 2026-12-27 22:31 定案）：Free 20、Lite 100、Plus 300、Premium 2,000（原 Pro 改名）
+const TIER_LIMIT = { Free: 20, Lite: 100, Plus: 300, Premium: 2000 };
+const TIER_ALIAS = { Pro: "Premium" }; // 舊資料相容：存著 Pro 的一律當 Premium
+const normTier = t => TIER_LIMIT[t] ? t : (TIER_ALIAS[t] || "");
+const tierOf = s => normTier(s && s.tier) || "Lite"; // 缺值一律 Lite
 function normPin(v) {
   if (typeof v !== "string" || !v) return "";
   const p = v.split(",");
@@ -381,7 +384,7 @@ async function verify(req, clientId) {
 //   ADMIN_LOGIN_CHANNEL_ID、ADMIN_LOGIN_CHANNEL_SECRET：平台自己的 LINE Login 頻道（後台專用）
 //   ADMIN_LINE_USER_IDS：管理者的 LINE userId，逗號分隔；D1 admins 表也算
 //   司機帳號：D1 driver_accounts 表（KV 模式時用 KV "driver-accounts"）
-//   ADMIN_KEY：舊的管理密碼（只能進 felix 的司機後台），設 ADMIN_KEY_LOGIN=off 即停用
+//   舊的管理密碼（ADMIN_KEY、x-admin-key）已移除，後台只能用 LINE 登入（使用者 2026-12-27 定案）
 // Session 存在 KV（有到期時間）。
 const SESSION_TTL = 12 * 3600;
 const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, "0")).join("");
@@ -402,7 +405,6 @@ function getCookie(req, name) {
 const setCookie = (name, val, maxAge, sameSite = "Strict") =>
   `${name}=${encodeURIComponent(val)}; Path=/admin; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
 const lineLoginOn = env => !!(env.ADMIN_LOGIN_CHANNEL_ID && env.ADMIN_LOGIN_CHANNEL_SECRET);
-const keyLoginOn = env => !!env.ADMIN_KEY && env.ADMIN_KEY_LOGIN !== "off";
 async function roleFor(env, platform, sub) {
   const admins = String(env.ADMIN_LINE_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
   if (admins.includes(sub) || await platform.isAdmin(sub)) return { role: "admin", driverId: "" };
@@ -415,10 +417,6 @@ async function getAuth(req, env) {
     const raw = await env.BOOKINGS.get("session:" + await sha256hex(t));
     if (raw) { const s = JSON.parse(raw); if (s.exp > Date.now()) return s; }
   }
-  if (keyLoginOn(env)) {
-    const k = req.headers.get("x-admin-key") || "";
-    if (k && await safeEqual(k, env.ADMIN_KEY)) return { role: "driver", driverId: DRIVER_ID, via: "key", name: "管理密碼" };
-  }
   return null;
 }
 const audit = (store, entry) => store.audit({ at: new Date().toISOString(), ...entry }).catch(() => {});
@@ -430,7 +428,7 @@ const htmlMsg = (title, body, s = 200, back = "/admin") => new Response(
 async function handleLogin(req, env, url, platform) {
   if (url.pathname === "/admin/whoami") {
     const a = await getAuth(req, env);
-    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? (a.via || "line") : "", lineLogin: lineLoginOn(env), keyLogin: keyLoginOn(env) });
+    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? "line" : "", lineLogin: lineLoginOn(env) });
   }
   if (url.pathname === "/admin/login" && req.method === "GET") {
     if (!lineLoginOn(env)) return htmlMsg("LINE 登入尚未設定", "<p>請先設定後台專用的 LINE Login 頻道。</p>", 404);
@@ -764,7 +762,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
       await DB.prepare("UPDATE drivers SET status=? WHERE id IN (SELECT value FROM json_each(?))").bind(body.value, JSON.stringify(ok)).run();
       for (const id of ok) { done.push(id); await audit(platform, { action: "driver_status", actor: auth.sub, driverId: id, to: body.value, batch: true }); }
     } else if (body.action === "tier") {
-      if (!TIER_LIMIT[body.value]) return ajson({ error: "bad tier" }, 400);
+      body.value = normTier(body.value); if (!body.value) return ajson({ error: "bad tier" }, 400);
       for (const id of ids.filter(x => exist.has(x))) {
         const store = makeStore(env, id); if (!store) { skipped.push(id); continue; }
         const st = await store.getSettings(); const from = tierOf(st);
@@ -802,7 +800,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     return ajson({ ok: true });
   }
   if (m[2] === "tier") {
-    if (!TIER_LIMIT[body.tier]) return ajson({ error: "bad tier" }, 400);
+    body.tier = normTier(body.tier); if (!body.tier) return ajson({ error: "bad tier" }, 400);
     const store = makeStore(env, id); const st = await store.getSettings(); const from = tierOf(st);
     await store.putSettings({ ...st, tier: body.tier });
     await audit(platform, { action: "set_tier", actor: auth.sub, driverId: id, from, to: body.tier });
@@ -830,7 +828,9 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     if (!prov) return ajson({ error: "no_payment", message: "還沒設定付款方式（測試時 Worker 變數 SIGNUP 設 mock）" }, 400);
     const s = await DB.prepare("SELECT data FROM driver_settings WHERE driver_id=?").bind(id).first();
     const tier = tierOf(s ? JSON.parse(s.data || "{}") : {});
-    const plan = PLANS[body.plan] ? body.plan : tier, months = Math.min(12, Math.max(1, Math.floor(Number(body.months)) || 1));
+    const want = normTier(body.plan), plan = PLANS[want] ? want : (PLANS[tier] ? tier : "");
+    if (!plan) return ajson({ error: "free_plan", message: "Free 免費版不用付款；要收費請先把等級改成付費方案，或指定 plan" }, 400);
+    const months = Math.min(12, Math.max(1, Math.floor(Number(body.months)) || 1));
     const pay = { id: "P" + randToken(6), token: randToken(16), driver_id: id, plan, months, amount: PLANS[plan].price * months };
     await DB.prepare("INSERT INTO payments (id,driver_id,plan,months,amount,provider,token,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,'pending',?,?)")
       .bind(pay.id, id, plan, months, pay.amount, prov.name, pay.token, now, now).run();
@@ -902,7 +902,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   if (req.method === "POST" && p === "/admin/tier") {
     if (!asAdmin) return ajson({ error: "forbidden" }, 403);
     const body = await req.json().catch(() => ({}));
-    if (!TIER_LIMIT[body.tier]) return ajson({ error: "bad tier" }, 400);
+    body.tier = normTier(body.tier); if (!body.tier) return ajson({ error: "bad tier" }, 400);
     const before = tierOf(settings);
     await store.putSettings({ ...settings, tier: body.tier });
     await audit(platform, { action: "set_tier", actor: auth.sub, driverId, from: before, to: body.tier });
@@ -939,13 +939,14 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   // 畫面顯示用的設定：Felix 舊預設值只用來顯示，存檔仍以 D1 為準
   return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, tier: tierOf(settings) },
     driver: { id: drv.id, status: drv.status, formUrl: url.origin + "/d/" + drv.id + "/" },
-    me: { role: auth.role, name: auth.name || "", via: auth.via || "line" }, dataMode: store.mode, d1Bound: !!env.DB });
+    me: { role: auth.role, name: auth.name || "", via: "line" }, dataMode: store.mode, d1Bound: !!env.DB });
 }
 
 // ---------- 線上申請（免費試用）與付款 ----------
 // Worker 變數 SIGNUP：off（預設，不開放）／mock（開放申請，付款用模擬，不會扣款）。
 // 之後接真金流：加 PAYMENT_PROVIDERS 裡的一家（例如綠界信用卡定期定額），設 PAYMENT_PROVIDER。
-const PLANS = { Lite: { price: 99 }, Plus: { price: 299 }, Pro: { price: 699 } }; // 每月價格（預定方案，收費定案後改這裡）
+const PLANS = { Lite: { price: 99 }, Plus: { price: 299 }, Premium: { price: 699 } }; // 付費方案每月價格（暫定，只給後台模擬付款用；收費定案後改這裡）。Free 不用付款
+const TRIAL_PLANS = ["Free", "Lite"]; // 申請試用時可選的方案，試用期間都免費
 const TRIAL_MONTHS = 3; // 免費試用月數
 const signupMode = env => String(env.SIGNUP || "").toLowerCase() === "mock" ? "mock" : "off";
 const PAYMENT_PROVIDERS = {
@@ -965,8 +966,8 @@ function addMonths(ymd, n) {
   const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
   t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10);
 }
-// 對外頁面不顯示價格（收費未定案）；PLANS 的價格只給後台模擬付款用
-const plansList = () => Object.keys(PLANS).map(id => ({ id, limit: TIER_LIMIT[id] }));
+// 對外頁面不顯示價格（收費未定案）；申請頁只列試用可選的 Free、Lite
+const plansList = () => TRIAL_PLANS.map(id => ({ id, limit: TIER_LIMIT[id] }));
 function renderSignup(env) {
   const html = SIGNUP_PAGE.replace("__PLANS__", JSON.stringify(plansList()).replace(/</g, "\\u003c")).replace("__TRIAL__", String(TRIAL_MONTHS));
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff" } });
@@ -980,7 +981,7 @@ async function signupApply(req, env, url) {
   if (b.website) return json({ ok: true, id: "S-" + randToken(4) }); // 機器人欄位：假裝成功，不寫入
   const plan = String(b.plan || ""), brand = clip(b.brand, 30), contact = clip(b.contact, 30), phone = clip(b.phone, 20), city = clip(b.city, 10), lineId = clip(b.lineId, 30), note = clip(b.note, 200);
   const digits = phone.replace(/\D/g, "");
-  if (!PLANS[plan]) return json({ error: "bad_input", message: "請選方案" }, 400);
+  if (!TRIAL_PLANS.includes(plan)) return json({ error: "bad_input", message: "請選方案" }, 400);
   if (brand.length < 2) return json({ error: "bad_input", message: "請填品牌名稱" }, 400);
   if (!contact) return json({ error: "bad_input", message: "請填稱呼" }, 400);
   if (!/^[0-9+\-() ]{9,20}$/.test(phone) || digits.length < 9 || digits.length > 10) return json({ error: "bad_input", message: "手機格式不正確" }, 400);
@@ -1028,9 +1029,11 @@ async function handleSignupAdmin(req, env, url, auth, platform) {
   const id = String(body.driverId || "").trim().toLowerCase();
   if (!DRIVER_ID_RE.test(id)) return ajson({ error: "bad_id", message: "司機代號只能用小寫英文、數字、減號，2～32 字" }, 400);
   if (await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "exists", message: "這個代號已經有人用了" }, 409);
-  const prof = { contact: app.contact, phone: app.phone, city: app.city, billing: "trial", expiresOn: addMonths(twDate(new Date()), TRIAL_MONTHS),
+  const tier = normTier(app.plan) || "Lite";
+  // Free 免費版沒有到期日、不用繳費；其他方案試用 TRIAL_MONTHS 個月
+  const free = tier === "Free";
+  const prof = { contact: app.contact, phone: app.phone, city: app.city, billing: free ? "none" : "trial", expiresOn: free ? "" : addMonths(twDate(new Date()), TRIAL_MONTHS),
     note: ("線上申請 " + app.id + (app.line_id ? "，LINE ID " + app.line_id : "") + (app.note ? "，" + app.note : "")).slice(0, 200) };
-  const tier = PLANS[app.plan] ? app.plan : "Lite";
   await DB.batch([
     DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
     DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand }), now),
@@ -1084,7 +1087,7 @@ async function markPaid(env, pay, now) {
   const base = cur.expires_on && cur.expires_on > today ? cur.expires_on : today;
   const prof = { contact: cur.contact || "", phone: cur.phone || "", city: cur.city || "", note: cur.note || "", billing: "paid", expiresOn: addMonths(base, Number(pay.months) || 1) };
   const s = await DB.prepare("SELECT data FROM driver_settings WHERE driver_id=?").bind(pay.driver_id).first();
-  const st = s ? JSON.parse(s.data || "{}") : {}; if (PLANS[pay.plan]) st.tier = pay.plan;
+  const st = s ? JSON.parse(s.data || "{}") : {}; const pt = normTier(pay.plan); if (PLANS[pt]) st.tier = pt;
   await DB.batch([profileStmt(DB, pay.driver_id, prof, now), DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(pay.driver_id, JSON.stringify(st), now)]);
   await audit(makeStore(env, DRIVER_ID), { action: "payment_paid", actor: "payment:" + pay.provider, driverId: pay.driver_id, paymentId: pay.id, amount: pay.amount, months: pay.months });
 }

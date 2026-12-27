@@ -151,8 +151,8 @@ const PLACE={"機場接送":"24.25383,120.59968","高鐵接送":"24.112129,120.6
 function placeOf(b){const all=(window.__places||{}).all||{};return b.place&&all[b.place]?all[b.place]:null;}
 function placePin(b){const p=placeOf(b);return p?p.pin:PLACE[b.type];}
 function placeName(b){const p=placeOf(b);return p?p.name:(b.type==="機場接送"?"台中國際機場":b.type==="高鐵接送"?"高鐵台中站":"");}
-function placeHtml(b){if(b.type==="長程接送")return "";
-  return "<br>地點："+esc(placeName(b))+(b.flightNo?"　班機 <b>"+esc(b.flightNo)+"</b> <a href='https://www.google.com/search?q="+encodeURIComponent(b.flightNo+" 航班")+"' target='_blank' rel='noopener'>查航班</a>":b.flightLater?"　<b style='color:#c62828'>班機待補</b>":"")+(b.trainNo?"　高鐵車次 "+esc(b.trainNo):"");}
+function placeHtml(b){if(b.type==="長程接送")return "";const pw=b.dir==="接機"&&placeOf(b)&&placeOf(b).pickupWarn;
+  return (pw?"<div style='background:#fdecea;border:2px solid #e53935;border-radius:10px;padding:8px 10px;margin:6px 0;color:#b71c1c;font-weight:700'>⚠️ "+esc(pw)+"。請自行確認後再決定接不接。</div>":"<br>")+"地點："+esc(placeName(b))+(b.flightNo?"　班機 <b>"+esc(b.flightNo)+"</b> <a href='https://www.google.com/search?q="+encodeURIComponent(b.flightNo+" 航班")+"' target='_blank' rel='noopener'>查航班</a>":b.flightLater?"　<b style='color:#c62828'>班機待補</b>":"")+(b.trainNo?"　高鐵車次 "+esc(b.trainNo):"");}
 function endPin(b){ // where the trip ends
   if(b.type==="長程接送")return b.pinDest||b.pin;
   const going=b.dir==="送機"||b.dir==="送站";
@@ -290,7 +290,7 @@ const on=new Set([...(m.hsr||[]).map(x=>x.id),...(m.air||[]).map(x=>x.id)]),np=n
 const box=(kind,title)=>"<div style='margin:8px 0'><b>"+title+"</b><br>"+Object.keys(all).filter(id=>all[id].kind===kind).map(id=>"<label style='display:inline-block;margin:4px 10px 4px 0'><input type='checkbox' class='ar-"+kind+"' value='"+esc(id)+"'"+(on.has(id)?" checked":"")+"> "+esc(all[id].name)+"</label>").join("")+"</div>";
 return "<h3>營業範圍</h3><label>牌照縣市 <select id='ar-city' style='padding:10px' onchange='areaCity()'>"+(m.plateCity?"":"<option value=''>（未設定，沿用台中）</option>")+cities.map(c=>"<option"+(c===m.plateCity?" selected":"")+">"+esc(c)+"</option>").join("")+"</select></label>"+
 "<div class='muted'>換縣市會自動勾好預設站點，可以再自己加減。</div>"+box("hsr","高鐵站")+box("air","機場")+
-(admin?"<div style='margin:8px 0'><b>只送機的機場（管理者）</b><br>"+Object.keys(all).filter(id=>all[id].kind==="air").map(id=>"<label style='display:inline-block;margin:4px 10px 4px 0'><input type='checkbox' class='ar-np' value='"+esc(id)+"'"+(np.has(id)?" checked":"")+"> "+esc(all[id].name)+"</label>").join("")+"<div class='muted'>勾起來的機場客人只能選送機（例：桃園機場外地計程車接機會被罰）。</div></div>":"")+
+(admin?"<div style='margin:8px 0'><b>只送機的機場（管理者）</b><br>"+Object.keys(all).filter(id=>all[id].kind==="air").map(id=>"<label style='display:inline-block;margin:4px 10px 4px 0'><input type='checkbox' class='ar-np' value='"+esc(id)+"'"+(np.has(id)?" checked":"")+"> "+esc(all[id].name)+"</label>").join("")+"<div class='muted'>預設都不勾。勾起來的機場客人只能選送機。</div></div>":"")+
 "<button onclick='saveArea()'>儲存營業範圍</button>";}
 function areaCity(){const c=document.getElementById("ar-city").value,P=window.__places||{},d=(P.cities||{})[c];if(!d)return;
 document.querySelectorAll(".ar-hsr").forEach(x=>x.checked=d[0].includes(x.value));document.querySelectorAll(".ar-air").forEach(x=>x.checked=d[1].includes(x.value));}

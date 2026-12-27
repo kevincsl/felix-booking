@@ -101,11 +101,16 @@ let ex = JSON.parse(db.db.prepare("SELECT extra FROM bookings WHERE id=?").get(l
 cust = { uid: "Uother", channel: "2099999999" };
 r = await call("/d/tainan/bookings/" + laterId + "/flight", J("POST", { flightNo: "CI105" }, { Authorization: "Bearer t" })); ok(r.status === 403, "other customer cannot change flight");
 
-// ---- 桃園機場只送機 ----
+// ---- 桃園機場：接機不擋，司機後台有警語 ----
 r = await call("/admin/settings?driver=tainan", J("POST", { airports: ["a-tnn", "a-khh", "a-tpe"] }, { Cookie: fsA })); ok(r.status === 200, "admin adds Taoyuan airport for tainan");
-r = await call("/d/tainan/"); pl = PL(await r.text()); ok(pl.air.find(a => a.id === "a-tpe").noPickup === true, "Taoyuan marked drop-off only for non-Taoyuan driver");
-r = await book("tainan", air("接機", { datetime: tw(4, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 400 && j.message.includes("只提供送機"), "pickup at Taoyuan rejected");
-r = await book("tainan", air("送機", { datetime: tw(4, "06:00"), place: "a-tpe" }), "Ut1", "2099999999"); ok(r.status === 200, "drop-off at Taoyuan ok");
+r = await call("/d/tainan/"); pl = PL(await r.text()); ok(pl.air.find(a => a.id === "a-tpe").noPickup === false, "Taoyuan not blocked for pickup (any plate city)");
+r = await book("tainan", air("接機", { datetime: tw(4, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 200, "pickup at Taoyuan allowed");
+r = await call("/admin/data?driver=tainan", { headers: { Cookie: fsA } }); j = await r.json();
+ok(j.places.all["a-tpe"].pickupWarn === "桃園機場接客僅限機場排班計程車，違規可罰 9,000 至 90,000 元", "Taoyuan pickup warning sent to the driver's admin page");
+r = await call("/admin/settings?driver=tainan", J("POST", { noPickup: ["a-tpe"] }, { Cookie: fsA })); ok(r.status === 200, "admin can still set an airport as drop-off only");
+r = await book("tainan", air("接機", { datetime: tw(5, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 400 && j.message.includes("只提供送機"), "drop-off-only airport rejects pickup");
+await call("/admin/settings?driver=tainan", J("POST", { noPickup: [] }, { Cookie: fsA }));
+r = await book("tainan", air("送機", { datetime: tw(6, "06:00"), place: "a-tpe" }), "Ut1", "2099999999"); ok(r.status === 200, "drop-off at Taoyuan ok");
 await call("/admin/drivers", J("POST", { id: "taoyuan", brand: "桃園小黃", city: "桃園市" }, { Cookie: fsA }));
 await call("/admin/drivers/taoyuan/line", J("POST", { messagingToken: "LEE-TOKEN", channelSecret: "leesecret0000" }, { Cookie: fsA }));
 await call("/admin/drivers/taoyuan/status", J("POST", { status: "active" }, { Cookie: fsA }));
@@ -133,7 +138,7 @@ const push = calls.find(c => c.url.endsWith("/message/push"));
 ok(push && push.body.includes("高雄國際機場・班機 CI104"), "confirm message includes airport and flight");
 
 // ---- 官網、後台頁 ----
-r = await call("/admin"); html = await r.text(); ok(html.includes("function areaBox") && html.includes("查航班"), "admin page has area settings and flight lookup");
+r = await call("/admin"); html = await r.text(); ok(html.includes("function areaBox") && html.includes("查航班") && html.includes("pickupWarn"), "admin page has area settings, flight lookup and pickup warning");
 
 console.log(fails ? fails + " FAILED" : "ALL PASSED");
 fs.rmSync(path.join(here, ".worker7.mjs"));

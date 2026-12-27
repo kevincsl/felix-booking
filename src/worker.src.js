@@ -526,7 +526,8 @@ const PLACES = {
   "h-cy":  { kind: "hsr", name: "高鐵嘉義站", pin: "23.459250,120.322820" },
   "h-tn":  { kind: "hsr", name: "高鐵台南站", pin: "22.924637,120.285660" },
   "h-zy":  { kind: "hsr", name: "高鐵左營站", pin: "22.687210,120.308593" },
-  "a-tpe": { kind: "air", name: "桃園國際機場", pin: "25.081425,121.237503", dropOnly: true }, // 外地計程車接機會被罰：預設只送機
+  // 桃機接機不擋，但司機後台那張單會顯示警語，由司機自己決定接不接（使用者 2026-12-27 23:43 定案）
+  "a-tpe": { kind: "air", name: "桃園國際機場", pin: "25.081425,121.237503", pickupWarn: "桃園機場接客僅限機場排班計程車，違規可罰 9,000 至 90,000 元" },
   "a-tsa": { kind: "air", name: "臺北松山機場", pin: "25.067566,121.552699" },
   "a-rmq": { kind: "air", name: "台中國際機場", pin: "24.25383,120.59968" },
   "a-cyi": { kind: "air", name: "嘉義機場", pin: "23.454597,120.403888" },
@@ -575,7 +576,7 @@ function driverPlaces(s) {
   const def = plateCity ? CITY_PLACES[plateCity] : [["h-tc"], ["a-rmq"]];
   const hsr = kindIds(s.hsrStations, "hsr") || def[0];
   const air = kindIds(s.airports, "air") || def[1];
-  const noPickup = kindIds(s.noPickup, "air") || air.filter(id => PLACES[id].dropOnly && !(city === "桃園市" && id === "a-tpe"));
+  const noPickup = kindIds(s.noPickup, "air") || []; // 預設每個機場都能接機；管理者可替個別司機設「只送機」
   return { plateCity, city, hsr, air, noPickup: noPickup.filter(id => air.includes(id)) };
 }
 const placeView = dp => ({ city: dp.city, plateCity: dp.plateCity,

@@ -163,6 +163,7 @@ const sp=new URLSearchParams(location.search);
 let q=sp.get("type");
 if(!q && sp.get("liff.state")) q=new URLSearchParams(sp.get("liff.state")).get("type");
 setType({"airport":"機場接送","hsr":"高鐵接送","long":"長程接送"}[q]||"機場接送");
+const wantMine=sp.get("tab")==="mine"; // 圖文選單「我的預約」
 
 $("send").onclick=async()=>{
   $("send").disabled=true; $("send").textContent="送出中…";
@@ -295,6 +296,7 @@ $("tabMine").onclick=async()=>{
 };
 if(LIFF_ID && !LIFF_ID.startsWith("__")) liff.init({liffId:LIFF_ID}).then(()=>liff.getProfile()).then(async p=>{
   window.__profileName=p.displayName; window.__userId=p.userId;
+  if(wantMine)$("tabMine").click();
   try{const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
     const j=await r.json();const phones=[...new Set((j.bookings||[]).map(b=>b.phone).filter(Boolean))].slice(0,2);
     $("phoneList").innerHTML=phones.map(p=>'<option value="'+esc(p)+'">').join("");

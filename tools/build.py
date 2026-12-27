@@ -14,16 +14,17 @@ tpl = (src / "worker.src.js").read_text(encoding="utf-8")
 idx = (src / "index.html").read_text(encoding="utf-8")
 adm = (src / "admin.html").read_text(encoding="utf-8")
 icon = (src / "icon.png").read_bytes()
-for ph in ("@@PAGE_B64@@", "@@ADMIN_B64@@", "@@ICON_B64@@"):
+menu = (src / "richmenu.png").read_bytes()
+for ph in ("@@PAGE_B64@@", "@@ADMIN_B64@@", "@@ICON_B64@@", "@@RICHMENU_B64@@"):
     if tpl.count(ph) != 1:
         sys.exit(f"src/worker.src.js 裡 {ph} 應該剛好出現 1 次，實際 {tpl.count(ph)} 次")
 for ph in ('const API="__API_URL__";', 'const LIFF_ID = "__LIFF_ID__";'):
     if idx.count(ph) != 1:
         sys.exit(f"src/index.html 裡 {ph} 應該剛好出現 1 次")
 embedded = idx
-out = tpl.replace("@@PAGE_B64@@", b64(embedded.encode())).replace("@@ADMIN_B64@@", b64(adm.encode())).replace("@@ICON_B64@@", b64(icon))
+out = tpl.replace("@@PAGE_B64@@", b64(embedded.encode())).replace("@@ADMIN_B64@@", b64(adm.encode())).replace("@@ICON_B64@@", b64(icon)).replace("@@RICHMENU_B64@@", b64(menu))
 (root / "worker.js").write_text(out, encoding="utf-8")
 (root / "index.html").write_text(idx, encoding="utf-8")
-for name in ("PAGE_B64", "ADMIN_PAGE_B64", "ICON_B64"):
+for name in ("PAGE_B64", "ADMIN_PAGE_B64", "ICON_B64", "RICHMENU_B64"):
     assert out.count("const " + name + "=") == 1
 print(f"worker.js 已產生（{len(out):,} 字元），index.html 已同步")

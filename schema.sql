@@ -100,4 +100,26 @@ CREATE TABLE IF NOT EXISTS driver_secrets (
   updated_at  TEXT
 );
 
+-- 第三階段：司機聯絡資料、城市、到期日、繳費狀態（只有管理者看得到、改得到；不綁金流）
+CREATE TABLE IF NOT EXISTS driver_profile (
+  driver_id   TEXT PRIMARY KEY,
+  contact     TEXT NOT NULL DEFAULT '',
+  phone       TEXT NOT NULL DEFAULT '',
+  city        TEXT NOT NULL DEFAULT '',
+  expires_on  TEXT NOT NULL DEFAULT '',     -- YYYY-MM-DD（台灣日期），空白＝未設定
+  billing     TEXT NOT NULL DEFAULT 'none', -- none／trial／paid／overdue
+  note        TEXT NOT NULL DEFAULT '',
+  updated_at  TEXT
+);
+
+-- 第三階段做法 D：司機官方帳號驗證結果與平台替他建的圖文選單（只記平台建的那一個，方便下次更新時刪掉舊的）
+CREATE TABLE IF NOT EXISTS driver_line_state (
+  driver_id    TEXT PRIMARY KEY,
+  bot_name     TEXT NOT NULL DEFAULT '',
+  basic_id     TEXT NOT NULL DEFAULT '',
+  checked_at   TEXT NOT NULL DEFAULT '',
+  rich_menu_id TEXT NOT NULL DEFAULT '',
+  rich_menu_at TEXT NOT NULL DEFAULT ''
+);
+
 INSERT OR IGNORE INTO drivers (id, status, created_at) VALUES ('felix', 'active', '2026-12-27T00:00:00Z');

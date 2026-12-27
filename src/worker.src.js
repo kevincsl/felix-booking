@@ -6,6 +6,7 @@ const PAGE=new TextDecoder().decode(Uint8Array.from(atob(PAGE_B64),c=>c.charCode
 const ADMIN_PAGE_B64="@@ADMIN_B64@@";
 const ADMIN_PAGE=new TextDecoder().decode(Uint8Array.from(atob(ADMIN_PAGE_B64),c=>c.charCodeAt(0)));
 const ICON_B64="@@ICON_B64@@";
+const RICHMENU_B64="@@RICHMENU_B64@@"; // 預設圖文選單圖片 2500x843
 const CLIENT_ID = "2013437791";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -276,6 +277,20 @@ const FELIX_FALLBACK = {
   creds: { loginChannelId: CLIENT_ID, liffId: "2013437791-xZNCtVXy" },
 };
 const SECRET_FIELDS = ["loginChannelId", "liffId", "messagingToken", "channelSecret"];
+// 做法 D：平台共用的 LINE Login 頻道＋LIFF（Worker 變數 SHARED_LOGIN_CHANNEL_ID、SHARED_LIFF_ID）。
+// 司機的官方帳號由平台用管理員權限開 Messaging API、接到同一個 Provider，客人 userId 才對得上。
+function sharedLiff(env) {
+  const ch = String(env.SHARED_LOGIN_CHANNEL_ID || "").trim(), liff = String(env.SHARED_LIFF_ID || "").trim();
+  return /^\d{6,20}$/.test(ch) && /^\d+-[A-Za-z0-9]+$/.test(liff) ? { loginChannelId: ch, liffId: liff } : null;
+}
+const felixFallbackOn = env => String(env.FELIX_FALLBACK || "").toLowerCase() !== "off";
+// felix 還在沿用舊值的欄位（給管理者看，全部填好、驗證過才把 FELIX_FALLBACK 設成 off）
+function felixFallbackFields(rawSettings, hints) {
+  const out = [];
+  for (const k of Object.keys(FELIX_FALLBACK.settings)) if (!rawSettings || rawSettings[k] === "" || rawSettings[k] == null) out.push(k);
+  for (const k of ["loginChannelId", "liffId", "messagingToken"]) if (!hints || !hints[k]) out.push(k);
+  return out;
+}
 
 // ---------- AES-GCM 加密（主金鑰：Worker secret SECRETS_KEY，base64 32 bytes） ----------
 const b64e = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
@@ -326,14 +341,18 @@ async function loadDriver(env, driverId) {
     const row = await env.DB.prepare("SELECT status FROM drivers WHERE id=?").bind(driverId).first();
     if (row) status = row.status; else if (driverId !== DRIVER_ID) return null;
   } else if (driverId !== DRIVER_ID) return null;
-  const isFelix = driverId === DRIVER_ID;
+  const isFelix = driverId === DRIVER_ID && felixFallbackOn(env); // FELIX_FALLBACK=off 時 felix 跟其他司機一樣，只讀 D1
   const raw = await store.getSettings();
   const settings = isFelix ? { ...FELIX_FALLBACK.settings, ...Object.fromEntries(Object.entries(raw).filter(([, v]) => v !== "" && v != null)) } : raw;
   let secrets = {};
   try { secrets = await getSecrets(env, driverId); } catch (e) { secrets = {}; } // 主金鑰沒設或解不開時視為未設定
+  // 司機自己有 LIFF 就用自己的（Login 與 LIFF 成對），沒有就用平台共用的
+  const own = { loginChannelId: secrets.loginChannelId || (isFelix ? FELIX_FALLBACK.creds.loginChannelId : ""), liffId: secrets.liffId || (isFelix ? FELIX_FALLBACK.creds.liffId : "") };
+  const sh = sharedLiff(env), useShared = !own.liffId && !!sh;
   const creds = {
-    loginChannelId: secrets.loginChannelId || (isFelix ? FELIX_FALLBACK.creds.loginChannelId : ""),
-    liffId: secrets.liffId || (isFelix ? FELIX_FALLBACK.creds.liffId : ""),
+    loginChannelId: useShared ? sh.loginChannelId : own.loginChannelId,
+    liffId: useShared ? sh.liffId : own.liffId,
+    shared: useShared,
     messagingToken: secrets.messagingToken || (isFelix ? (env.LINE_TOKEN || "") : ""),
   };
   return { id: driverId, status, settings, rawSettings: raw, creds, store };
@@ -594,24 +613,162 @@ async function handleCustomer(req, env, ctx, drv, sub) {
 }
 
 // ---------- 管理者後台 API（只有管理者） ----------
+
+// ---------- 第三階段：司機資料（聯絡、城市、到期、繳費狀態）與清單 ----------
+const PROFILE_KEYS = ["contact", "phone", "city", "expiresOn", "billing", "note"];
+const BILLING = ["none", "trial", "paid", "overdue"];
+const twDate = d => new Date(d.getTime() + 8 * 3600000).toISOString().slice(0, 10);
+function cleanProfile(b) {
+  const t = (v, n) => String(v == null ? "" : v).replace(/[\u0000-\u001f]/g, " ").trim().slice(0, n);
+  const o = { contact: t(b.contact, 30), phone: t(b.phone, 20), city: t(b.city, 10), expiresOn: t(b.expiresOn, 10), billing: t(b.billing, 10) || "none", note: t(b.note, 200) };
+  if (o.phone && !/^[0-9+\-() ]{6,20}$/.test(o.phone)) return { error: "電話格式不正確" };
+  if (o.expiresOn && !/^\d{4}-\d{2}-\d{2}$/.test(o.expiresOn)) return { error: "到期日請用 YYYY-MM-DD" };
+  if (!BILLING.includes(o.billing)) return { error: "繳費狀態不正確" };
+  return o;
+}
+const profileStmt = (DB, id, o, now) => DB.prepare(`INSERT INTO driver_profile (driver_id,contact,phone,city,expires_on,billing,note,updated_at) VALUES (?,?,?,?,?,?,?,?)
+  ON CONFLICT(driver_id) DO UPDATE SET contact=excluded.contact, phone=excluded.phone, city=excluded.city, expires_on=excluded.expires_on, billing=excluded.billing, note=excluded.note, updated_at=excluded.updated_at`)
+  .bind(id, o.contact || "", o.phone || "", o.city || "", o.expiresOn || "", o.billing || "none", o.note || "", now);
+async function listDrivers(env, url) {
+  const { results } = await env.DB.prepare(`SELECT d.id, d.status, d.created_at, s.data AS settings, x.hints, p.contact, p.phone, p.city, p.expires_on, p.billing, p.note, ls.bot_name, ls.basic_id, ls.checked_at, ls.rich_menu_id, ls.rich_menu_at,
+      COALESCE(c.n,0) AS customers, COALESCE(b.n,0) AS bookings, COALESCE(b.act,0) AS active, COALESCE(a.n,0) AS accounts
+    FROM drivers d LEFT JOIN driver_settings s ON s.driver_id=d.id LEFT JOIN driver_secrets x ON x.driver_id=d.id LEFT JOIN driver_profile p ON p.driver_id=d.id LEFT JOIN driver_line_state ls ON ls.driver_id=d.id
+    LEFT JOIN (SELECT driver_id, COUNT(*) n FROM customers GROUP BY driver_id) c ON c.driver_id=d.id
+    LEFT JOIN (SELECT driver_id, COUNT(*) n, SUM(status IN ('pending','confirmed')) act FROM bookings GROUP BY driver_id) b ON b.driver_id=d.id
+    LEFT JOIN (SELECT driver_id, COUNT(*) n FROM driver_accounts GROUP BY driver_id) a ON a.driver_id=d.id
+    ORDER BY d.created_at`).all();
+  const today = twDate(new Date()), soon = twDate(new Date(Date.now() + 7 * 86400000));
+  const fb = felixFallbackOn(env);
+  return results.map(r => {
+    const st = r.settings ? JSON.parse(r.settings) : {}; const tier = tierOf(st); const limit = TIER_LIMIT[tier];
+    const line = r.hints ? JSON.parse(r.hints) : {}; const isFelix = r.id === DRIVER_ID;
+    const fallback = isFelix && fb ? felixFallbackFields(st, line) : [];
+ const sh = sharedLiff(env);
+    const has = k => !!line[k] || (sh && !line.liffId && (k === "liffId" || k === "loginChannelId")) || (isFelix && fb && k !== "channelSecret" && k in FELIX_FALLBACK.creds) || (isFelix && fb && k === "messagingToken" && !!env.LINE_TOKEN);
+    const missing = [];
+    if (!has("liffId") || !has("loginChannelId")) missing.push("LIFF／Login 頻道");
+    if (!has("messagingToken")) missing.push("推播 token");
+    if (!r.accounts) missing.push("後台帳號");
+    const flags = [];
+    if (r.customers > limit) flags.push("over_limit"); else if (r.customers >= Math.floor(limit * 0.9)) flags.push("near_limit");
+    if (r.expires_on && r.expires_on < today) flags.push("expired"); else if (r.expires_on && r.expires_on <= soon) flags.push("expiring");
+    if (r.billing === "overdue") flags.push("overdue");
+    if (r.status === "active" && missing.length) flags.push("incomplete");
+    if (fallback.length) flags.push("fallback");
+    return { id: r.id, status: r.status, createdAt: r.created_at, brand: st.brand || (isFelix && fb ? FELIX_FALLBACK.settings.brand : ""), tier, limit,
+      customers: r.customers, bookings: r.bookings, active: r.active, accounts: r.accounts, line, formUrl: url.origin + "/d/" + r.id + "/",
+      contact: r.contact || "", phone: r.phone || "", city: r.city || "", expiresOn: r.expires_on || "", billing: r.billing || "none", note: r.note || "",
+      flags, missing, ready: !missing.length, fallback,
+      oa: { name: r.bot_name || "", basicId: r.basic_id || "", checkedAt: r.checked_at || "", richMenu: !!r.rich_menu_id, richMenuAt: r.rich_menu_at || "" },
+      menuLink: line.liffId ? "" : (sh ? "https://liff.line.me/" + sh.liffId + "/" + r.id : (isFelix && fb ? "https://liff.line.me/" + FELIX_FALLBACK.creds.liffId : "")) };
+  });
+}
+const csvCell = v => { let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
+function driversCsv(list) {
+  const head = ["代號", "品牌", "狀態", "等級", "客人數", "名額", "進行中", "訂單", "聯絡人", "電話", "城市", "到期日", "繳費", "LINE 設定齊全", "建立時間", "備註"];
+  const rows = list.map(d => [d.id, d.brand, d.status, d.tier, d.customers, d.limit, d.active, d.bookings, d.contact, d.phone, d.city, d.expiresOn, d.billing, d.ready ? "是" : "否：" + d.missing.join("、"), d.createdAt, d.note].map(csvCell).join(","));
+  return "\ufeff" + head.join(",") + "\n" + rows.join("\n");
+}
+const csvResponse = (text, name) => new Response(text, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
+  "Content-Disposition": "attachment; filename=\"drivers.csv\"; filename*=UTF-8''" + encodeURIComponent(name) } });
+
+
+// ---------- 做法 D：驗證司機官方帳號 token、一鍵設定預約圖文選單 ----------
+const LINE_API = "https://api.line.me/v2/bot", LINE_DATA = "https://api-data.line.me/v2/bot";
+const lineCall = (token, method, url, body, type) => fetch(url, { method, headers: { Authorization: "Bearer " + token, ...(body != null ? { "Content-Type": type || "application/json" } : {}) }, body: body == null ? undefined : (type ? body : JSON.stringify(body)) });
+async function saveLineState(env, id, patch) {
+  const cur = await env.DB.prepare("SELECT * FROM driver_line_state WHERE driver_id=?").bind(id).first() || {};
+  const o = { bot_name: cur.bot_name || "", basic_id: cur.basic_id || "", checked_at: cur.checked_at || "", rich_menu_id: cur.rich_menu_id || "", rich_menu_at: cur.rich_menu_at || "", ...patch };
+  await env.DB.prepare("INSERT OR REPLACE INTO driver_line_state (driver_id,bot_name,basic_id,checked_at,rich_menu_id,rich_menu_at) VALUES (?,?,?,?,?,?)")
+    .bind(id, o.bot_name, o.basic_id, o.checked_at, o.rich_menu_id, o.rich_menu_at).run();
+}
+async function oaCheck(env, drv) {
+  const r = await lineCall(drv.creds.messagingToken, "GET", LINE_API + "/info").catch(() => null);
+  if (!r || !r.ok) return { ok: false, error: "bad_token", message: "LINE 不接受這個 token（可能貼錯或已重新發行）" };
+  const j = await r.json().catch(() => ({}));
+  const name = String(j.displayName || "").slice(0, 60), basicId = String(j.basicId || "").slice(0, 30);
+  await saveLineState(env, drv.id, { bot_name: name, basic_id: basicId, checked_at: new Date().toISOString() });
+  return { ok: true, name, basicId };
+}
+function menuLinks(drv) {
+  if (!drv.creds.liffId) return null;
+  const base = "https://liff.line.me/" + drv.creds.liffId + (drv.creds.shared ? "/" + drv.id : "");
+  return { book: base, mine: base + "?tab=mine" };
+}
+async function setupRichMenu(env, drv) {
+  const links = menuLinks(drv); if (!links) return { ok: false, error: "no_liff", message: "沒有可用的 LIFF（請設定平台共用 LIFF 或司機自己的 LIFF）" };
+  const t = drv.creds.messagingToken;
+  const menu = { size: { width: 2500, height: 843 }, selected: true, name: "預約選單", chatBarText: "預約叫車",
+    areas: [{ bounds: { x: 0, y: 0, width: 1250, height: 843 }, action: { type: "uri", label: "我要預約", uri: links.book } },
+            { bounds: { x: 1250, y: 0, width: 1250, height: 843 }, action: { type: "uri", label: "我的預約", uri: links.mine } }] };
+  let r = await lineCall(t, "POST", LINE_API + "/richmenu", menu).catch(() => null);
+  if (!r || !r.ok) return { ok: false, error: "create_failed", message: "建立圖文選單失敗（token 可能無效）" };
+  const { richMenuId } = await r.json();
+  r = await lineCall(t, "POST", LINE_DATA + "/richmenu/" + richMenuId + "/content", Uint8Array.from(atob(RICHMENU_B64), c => c.charCodeAt(0)), "image/png").catch(() => null);
+  if (!r || !r.ok) { await lineCall(t, "DELETE", LINE_API + "/richmenu/" + richMenuId).catch(() => {}); return { ok: false, error: "upload_failed", message: "上傳選單圖片失敗" }; }
+  r = await lineCall(t, "POST", LINE_API + "/user/all/richmenu/" + richMenuId).catch(() => null);
+  if (!r || !r.ok) { await lineCall(t, "DELETE", LINE_API + "/richmenu/" + richMenuId).catch(() => {}); return { ok: false, error: "default_failed", message: "設成預設選單失敗" }; }
+  // 只刪平台之前替這位司機建的那一個，不碰司機自己做的選單
+  const old = await env.DB.prepare("SELECT rich_menu_id FROM driver_line_state WHERE driver_id=?").bind(drv.id).first();
+  if (old && old.rich_menu_id && old.rich_menu_id !== richMenuId) await lineCall(t, "DELETE", LINE_API + "/richmenu/" + old.rich_menu_id).catch(() => {});
+  await saveLineState(env, drv.id, { rich_menu_id: richMenuId, rich_menu_at: new Date().toISOString() });
+  return { ok: true, richMenuId, links };
+}
+
 async function handlePlatformAdmin(req, env, url, auth, platform) {
   const p = url.pathname;
   if (!p.startsWith("/admin/drivers")) return null;
   if (auth.role !== "admin") return ajson({ error: "forbidden" }, 403);
   if (!env.DB) return ajson({ error: "no_d1", message: "多司機需要 D1" }, 400);
   const DB = env.DB, now = new Date().toISOString();
-  // 司機清單：只有狀態、等級、名額用量與筆數，不含客人資料
-  if (p === "/admin/drivers" && req.method === "GET") {
-    const { results } = await DB.prepare(`SELECT d.id, d.status, d.created_at, s.data AS settings, x.hints,
-      (SELECT COUNT(*) FROM customers c WHERE c.driver_id=d.id) AS customers,
-      (SELECT COUNT(*) FROM bookings b WHERE b.driver_id=d.id) AS bookings,
-      (SELECT COUNT(*) FROM bookings b WHERE b.driver_id=d.id AND b.status IN ('pending','confirmed')) AS active,
-      (SELECT COUNT(*) FROM driver_accounts a WHERE a.driver_id=d.id) AS accounts
-      FROM drivers d LEFT JOIN driver_settings s ON s.driver_id=d.id LEFT JOIN driver_secrets x ON x.driver_id=d.id ORDER BY d.created_at`).all();
-    const drivers = results.map(r => { const st = r.settings ? JSON.parse(r.settings) : {}; const tier = tierOf(st);
-      return { id: r.id, status: r.status, createdAt: r.created_at, brand: st.brand || (r.id === DRIVER_ID ? FELIX_FALLBACK.settings.brand : ""), tier, limit: TIER_LIMIT[tier],
-        customers: r.customers, bookings: r.bookings, active: r.active, accounts: r.accounts, line: r.hints ? JSON.parse(r.hints) : {}, formUrl: url.origin + "/d/" + r.id + "/" }; });
-    return ajson({ drivers, secretsKey: !!env.SECRETS_KEY, dataMode: dataMode(env) });
+  // 司機清單：只有狀態、等級、名額用量、聯絡資料與到期，不含客人資料。100–300 人在記憶體裡篩選分頁就夠。
+  if ((p === "/admin/drivers" || p === "/admin/drivers/export") && req.method === "GET") {
+    const all = await listDrivers(env, url);
+    const q = (url.searchParams.get("q") || "").trim().toLowerCase();
+    const fStatus = url.searchParams.get("status") || "", fTier = url.searchParams.get("tier") || "", fCity = url.searchParams.get("city") || "", fFlag = url.searchParams.get("flag") || "";
+    const list = all.filter(d => (!q || [d.id, d.brand, d.phone, d.contact].some(v => String(v || "").toLowerCase().includes(q)))
+      && (!fStatus || d.status === fStatus) && (!fTier || d.tier === fTier) && (!fCity || d.city === fCity) && (!fFlag || d.flags.includes(fFlag)));
+    if (p === "/admin/drivers/export") {
+      await audit(platform, { action: "driver_export", actor: auth.sub, count: list.length });
+      return csvResponse(driversCsv(list), "司機名單_" + twDate(new Date()) + ".csv");
+    }
+    const size = Math.min(Math.max(parseInt(url.searchParams.get("size"), 10) || 50, 10), 200);
+    const pages = Math.max(1, Math.ceil(list.length / size));
+    const page = Math.min(Math.max(parseInt(url.searchParams.get("page"), 10) || 1, 1), pages);
+    const month = twDate(new Date()).slice(0, 7);
+    const count = f => all.filter(f).length;
+    const stats = { total: all.length, active: count(d => d.status === "active"), pending: count(d => d.status === "pending"), suspended: count(d => d.status === "suspended"),
+      newThisMonth: count(d => twDate(new Date(d.createdAt)).slice(0, 7) === month),
+      nearLimit: count(d => d.flags.includes("near_limit") || d.flags.includes("over_limit")), expiring: count(d => d.flags.includes("expiring")),
+      expired: count(d => d.flags.includes("expired")), overdue: count(d => d.flags.includes("overdue")) };
+    const queue = all.filter(d => d.status === "pending").sort((a, b) => a.createdAt < b.createdAt ? -1 : 1)
+      .map(d => ({ id: d.id, brand: d.brand, createdAt: d.createdAt, ready: d.ready, missing: d.missing }));
+    const cities = [...new Set(all.map(d => d.city).filter(Boolean))].sort();
+    return ajson({ drivers: list.slice((page - 1) * size, page * size), total: list.length, page, pages, size, stats, queue, cities,
+      secretsKey: !!env.SECRETS_KEY, dataMode: dataMode(env), felixFallback: felixFallbackOn(env), sharedLiff: sharedLiff(env) });
+  }
+  // 批次：改等級／改狀態，一次最多 100 位
+  if (p === "/admin/drivers/batch" && req.method === "POST") {
+    const body = await req.json().catch(() => ({}));
+    const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(String))].filter(x => DRIVER_ID_RE.test(x)) : [];
+    if (!ids.length || ids.length > 100) return ajson({ error: "bad_ids", message: "一次選 1～100 位司機" }, 400);
+    const exist = new Set((await DB.prepare("SELECT id FROM drivers WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all()).results.map(r => r.id));
+    const done = [], skipped = ids.filter(x => !exist.has(x));
+    if (body.action === "status") {
+      if (!["active", "suspended", "pending"].includes(body.value)) return ajson({ error: "bad status" }, 400);
+      const ok = ids.filter(x => exist.has(x));
+      await DB.prepare("UPDATE drivers SET status=? WHERE id IN (SELECT value FROM json_each(?))").bind(body.value, JSON.stringify(ok)).run();
+      for (const id of ok) { done.push(id); await audit(platform, { action: "driver_status", actor: auth.sub, driverId: id, to: body.value, batch: true }); }
+    } else if (body.action === "tier") {
+      if (!TIER_LIMIT[body.value]) return ajson({ error: "bad tier" }, 400);
+      for (const id of ids.filter(x => exist.has(x))) {
+        const store = makeStore(env, id); if (!store) { skipped.push(id); continue; }
+        const st = await store.getSettings(); const from = tierOf(st);
+        await store.putSettings({ ...st, tier: body.value }); done.push(id);
+        await audit(platform, { action: "set_tier", actor: auth.sub, driverId: id, from, to: body.value, batch: true });
+      }
+    } else return ajson({ error: "bad_action" }, 400);
+    return ajson({ ok: true, done, skipped });
   }
   // 新增司機
   if (p === "/admin/drivers" && req.method === "POST") {
@@ -620,14 +777,16 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     if (!DRIVER_ID_RE.test(id)) return ajson({ error: "bad_id", message: "司機代號只能用小寫英文、數字、減號，2～32 字" }, 400);
     if (await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "exists", message: "這個代號已經有人用了" }, 409);
     const brand = String(body.brand || "").trim().slice(0, 50);
+    const prof = cleanProfile(body); if (prof.error) return ajson({ error: "bad_profile", message: prof.error }, 400);
     await DB.batch([
       DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
       DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand }), now),
+      profileStmt(DB, id, prof, now),
     ]);
     await audit(platform, { action: "driver_create", actor: auth.sub, driverId: id });
     return ajson({ ok: true, id });
   }
-  const m = p.match(/^\/admin\/drivers\/([a-z0-9-]+)\/(status|tier|line|accounts)$/);
+  const m = p.match(/^\/admin\/drivers\/([a-z0-9-]+)\/(status|tier|line|accounts|profile|oa-check|richmenu)$/);
   if (!m || req.method !== "POST") return ajson({ error: "not found" }, 404);
   const id = m[1];
   if (!await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "not found" }, 404);
@@ -652,6 +811,21 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     const hints = await putSecrets(env, id, body);
     await audit(platform, { action: "driver_line_update", actor: auth.sub, driverId: id, fields: SECRET_FIELDS.filter(f => typeof body[f] === "string" && body[f].trim()) });
     return ajson({ ok: true, line: hints }); // 永不回傳明文
+  }
+  if (m[2] === "profile") {
+    const cur = await DB.prepare("SELECT * FROM driver_profile WHERE driver_id=?").bind(id).first() || {};
+    const merged = cleanProfile({ contact: cur.contact, phone: cur.phone, city: cur.city, expiresOn: cur.expires_on, billing: cur.billing, note: cur.note, ...body });
+    if (merged.error) return ajson({ error: "bad_profile", message: merged.error }, 400);
+    await profileStmt(DB, id, merged, now).run();
+    await audit(platform, { action: "driver_profile", actor: auth.sub, driverId: id, fields: Object.keys(body).filter(k => PROFILE_KEYS.includes(k)) });
+    return ajson({ ok: true });
+  }
+  if (m[2] === "oa-check" || m[2] === "richmenu") {
+    const drv = await loadDriver(env, id);
+    if (!drv || !drv.creds.messagingToken) return ajson({ error: "no_token", message: "還沒填這位司機的 Messaging API token" }, 400);
+    const r = m[2] === "oa-check" ? await oaCheck(env, drv) : await setupRichMenu(env, drv);
+    await audit(platform, { action: m[2] === "oa-check" ? "driver_oa_check" : "driver_richmenu", actor: auth.sub, driverId: id, ok: !!r.ok });
+    return ajson(r, r.ok ? 200 : 400);
   }
   if (m[2] === "accounts") {
     const uid = String(body.lineUserId || "").trim();
@@ -751,6 +925,18 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     me: { role: auth.role, name: auth.name || "", via: auth.via || "line" }, dataMode: store.mode, d1Bound: !!env.DB });
 }
 
+// 共用 LIFF 第一次開啟時帶 liff.state（例如 /wang?tab=mine），轉到 /d/wang/?tab=mine；網址的 # 片段瀏覽器會自動帶著
+function sharedEntry(url) {
+  const st = url.searchParams.get("liff.state") || "";
+  const [path, query] = st.split("?");
+  const id = (path || "").replace(/^\/+|\/+$/g, "").split("/")[0];
+  if (!DRIVER_ID_RE.test(id)) return htmlMsg("預約接送", "<p>請從司機官方帳號的選單打開預約頁。</p>", 404, "");
+  const q = new URLSearchParams(query || "");
+  for (const [k, v] of url.searchParams) if (k !== "liff.state" && !q.has(k)) q.set(k, v);
+  const qs = q.toString();
+  return new Response(null, { status: 302, headers: { Location: "/d/" + id + "/" + (qs ? "?" + qs : ""), "Cache-Control": "no-store" } });
+}
+
 export default {
   async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
@@ -790,12 +976,14 @@ export default {
       return handleDriverAdmin(req, env, url, auth, platform);
     }
 
+    // ---- 平台共用 LIFF 的入口：LIFF 網址填 https://<worker>/d，liff.line.me/<LIFF>/<司機代號> 會先開到 /d?liff.state=/<司機代號> ----
+    if (req.method === "GET" && (p === "/d" || p === "/d/")) return sharedEntry(url);
     // ---- 客人：/d/<driverId>/…；舊的 /bookings… 視為 felix ----
     let driverId = DRIVER_ID, sub = p;
-    const dm = p.match(/^\/d\/([^/]+)(\/.*)?$/);
+    const dm = p.replace(/\/{2,}/g, "/").match(/^\/d\/([^/]+)(\/.*)?$/);
     if (dm) { driverId = dm[1]; sub = dm[2] || ""; }
     else if (!p.startsWith("/bookings")) return json({ error: "not found" }, 404);
-    if (dm && req.method === "GET" && sub === "") return new Response(null, { status: 301, headers: { Location: "/d/" + driverId + "/" } });
+    if (dm && req.method === "GET" && (sub === "" || p !== p.replace(/\/{2,}/g, "/"))) return new Response(null, { status: 301, headers: { Location: "/d/" + driverId + (sub || "/") + url.search } });
     const drv = await loadDriver(env, driverId);
     if (!drv) return dm && req.method === "GET" && sub === "/" ? htmlMsg("找不到這個預約頁", "<p>網址可能打錯了，請向司機確認。</p>", 404, "") : json({ error: "not found" }, 404);
     if (req.method === "GET" && sub === "/") {

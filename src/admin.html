@@ -175,38 +175,87 @@ const done=v=>{bg.remove();res(v);};ok.onclick=()=>done(true);no.onclick=()=>don
 async function askThen(msg,fn){if(await ask(msg))fn();}
 function DQ(){const d=sessionStorage.getItem("drv");return d?"?driver="+encodeURIComponent(d):"";}
 const STATUS_NAME={active:"開通中",suspended:"已停用",pending:"待開通"};
-const LINE_FIELDS=[["loginChannelId","LINE Login Channel ID"],["liffId","LIFF ID"],["messagingToken","Messaging API Channel access token"],["channelSecret","Messaging API Channel secret"]];
+const LINE_FIELDS=[["loginChannelId","LINE Login Channel ID（用平台共用 LIFF 就留空）"],["liffId","LIFF ID（用平台共用 LIFF 就留空）"],["messagingToken","Messaging API Channel access token"],["channelSecret","Messaging API Channel secret"]];
 async function api(url,body){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok)toast(j.message||j.error||"失敗");return r.ok;}
-async function showDashboard(){sessionStorage.removeItem("drv");
-const r=await fetch("/admin/drivers");if(r.status===401){showLogin("請先登入");return;}
+const FLAG_NAME={over_limit:"超過名額",near_limit:"名額快滿",expired:"已到期",expiring:"7 天內到期",overdue:"未繳費",incomplete:"開通中但設定不全",fallback:"Felix 沿用舊預設"};
+const BILL_NAME={none:"未設定",trial:"試用",paid:"已繳",overdue:"未繳"};
+const DQS={q:"",status:"",tier:"",city:"",flag:"",page:1};const SEL=new Set();
+function dqString(extra){const p=new URLSearchParams();Object.entries(Object.assign({},DQS,extra||{})).forEach(([k,v])=>{if(v!==""&&v!=null)p.set(k,v);});return p.toString();}
+function setDQ(k,v){DQS[k]=v;if(k!=="page")DQS.page=1;showDashboard(true);}
+async function showDashboard(keep){if(!keep)sessionStorage.removeItem("drv");
+const r=await fetch("/admin/drivers?"+dqString());if(r.status===401){showLogin("請先登入");return;}
 const j=await r.json().catch(()=>({}));if(!r.ok){toast(j.message||j.error||"讀取司機清單失敗");return;}
 document.getElementById("login").style.display="none";renderMe(window.__me||{role:"admin"});
 document.getElementById("settingsPanel").style.display="none";const out=document.getElementById("out");out.style.display="block";document.getElementById("gear").style.display="none";
+const st=j.stats||{},queue=j.queue||[],cities=j.cities||[],drivers=j.drivers||[];
+const sel=(id,cur,opts)=>"<select id='"+id+"' style='padding:10px' onchange=\"setDQ('"+id.slice(2)+"',this.value)\">"+opts.map(o=>"<option value='"+esc(o[0])+"'"+(o[0]===cur?" selected":"")+">"+esc(o[1])+"</option>").join("")+"</select> ";
 const tierSel=d=>"<select id='tier-"+esc(d.id)+"' style='padding:10px'>"+["Lite","Plus","Pro"].map(x=>"<option"+(x===d.tier?" selected":"")+">"+x+"</option>").join("")+"</select>";
 const lineSum=l=>LINE_FIELDS.map(f=>esc(f[1].split(" ").pop())+(l&&l[f[0]]?" ✓":" ✗")).join("　");
-out.innerHTML="<h2>司機清單（管理者）</h2>"+(j.secretsKey?"":"<div class='card' style='background:#fff3e0'>Worker 還沒設定 SECRETS_KEY，暫時不能儲存司機的 LINE 設定。</div>")+
-j.drivers.map(d=>"<div class='card'><b>"+esc(d.brand||d.id)+"</b>（"+esc(d.id)+"）　"+esc(STATUS_NAME[d.status]||d.status)+
-"<br>等級 "+esc(d.tier)+"：客人 "+d.customers+" / "+d.limit+(d.customers>d.limit?"（超出 "+(d.customers-d.limit)+" 位）":"")+"　進行中 "+d.active+"　訂單 "+d.bookings+
-"<br><span class='muted'>預約網址："+esc(d.formUrl)+"</span><br>LINE 設定："+lineSum(d.line)+"　後台帳號 "+d.accounts+" 個<br>"+
+const statBox=(n,label,flag)=>"<div class='stat'"+(flag?" style='cursor:pointer' onclick=\"setDQ('flag','"+flag+"')\"":"")+"><b>"+num0(n)+"</b>"+esc(label)+"</div>";
+let h="<h2>司機管理（管理者）</h2>"+(j.secretsKey?"":"<div class='card' style='background:#fff3e0'>Worker 還沒設定 SECRETS_KEY，暫時不能儲存司機的 LINE 設定。</div>")+
+(j.sharedLiff?"<div class='muted'>平台共用 LIFF：已設定（"+esc(j.sharedLiff.liffId)+"）。新司機只要填推播 token 和 channel secret。</div>":"<div class='card' style='background:#fff3e0'>還沒設定平台共用 LIFF（Worker 變數 SHARED_LOGIN_CHANNEL_ID、SHARED_LIFF_ID），新司機目前要填自己的 LIFF。</div>");
+h+="<div class='stats' style='flex-wrap:wrap'>"+statBox(st.total,"司機總數")+statBox(st.active,"開通中")+statBox(st.pending,"待開通")+statBox(st.newThisMonth,"本月新增")+statBox(st.nearLimit,"名額快滿","near_limit")+statBox(st.expiring,"7 天內到期","expiring")+statBox(st.expired,"已到期","expired")+statBox(st.overdue,"未繳費","overdue")+"</div>";
+if(queue.length)h+="<div class='card' style='background:#fff8e6'><b>待開通佇列（"+queue.length+"）</b>"+queue.map(q=>"<div style='margin-top:6px'>"+esc(q.brand||q.id)+"（"+esc(q.id)+"）　<span class='muted'>"+esc(String(q.createdAt||"").slice(0,10))+"</span>　"+(q.ready?"<b style='color:#1e7d32'>設定齊全，可以開通</b> <button onclick=\"setDrvStatus('"+esc(q.id)+"','active')\">開通</button>":"<span class='muted'>還缺："+esc((q.missing||[]).join("、"))+"</span>")+"</div>").join("")+"</div>";
+h+="<div class='card'><input id='dq-q' placeholder='搜尋代號、品牌、聯絡人、電話' value='"+esc(DQS.q)+"' style='width:60%' onkeydown=\"if(event.key==='Enter')setDQ('q',this.value)\"> <button onclick=\"setDQ('q',document.getElementById('dq-q').value)\">搜尋</button><br>"+
+sel("f-status",DQS.status,[["","全部狀態"],["active","開通中"],["pending","待開通"],["suspended","已停用"]])+
+sel("f-tier",DQS.tier,[["","全部等級"],["Lite","Lite"],["Plus","Plus"],["Pro","Pro"]])+
+sel("f-city",DQS.city,[["","全部城市"]].concat(cities.map(c=>[c,c])))+
+sel("f-flag",DQS.flag,[["","全部提醒"]].concat(Object.keys(FLAG_NAME).map(k=>[k,FLAG_NAME[k]])))+
+"<button class='ghost' onclick=\"Object.assign(DQS,{q:'',status:'',tier:'',city:'',flag:'',page:1});showDashboard(true)\">清除條件</button><button class='ghost' onclick='exportDrivers()'>⬇ 匯出名單</button>"+
+"<div class='muted'>符合 "+num0(j.total)+" 位，第 "+num0(j.page)+" / "+num0(j.pages)+" 頁</div></div>";
+h+="<div class='card' id='batchBar'><label><input type='checkbox' onchange='selPage(this.checked)'> 全選本頁</label>　已選 <b id='selCount'>"+SEL.size+"</b> 位　<select id='batchTier' style='padding:10px'><option>Lite</option><option>Plus</option><option>Pro</option></select><button class='ghost' onclick=\"batchDo('tier')\">批次改等級</button><button class='ghost' onclick=\"batchDo('active')\">批次開通</button><button class='ghost' style='color:#b03a2e' onclick=\"batchDo('suspended')\">批次停用</button><button class='ghost' onclick='SEL.clear();showDashboard(true)'>取消選取</button></div>";
+window.__pageIds=drivers.map(d=>d.id);
+h+=drivers.map(d=>"<div class='card'"+(d.flags.length?" style='border-left:5px solid #e0a100'":"")+"><label><input type='checkbox' class='dsel' data-id='"+esc(d.id)+"'"+(SEL.has(d.id)?" checked":"")+" onchange='selOne(this)'> <b>"+esc(d.brand||d.id)+"</b>（"+esc(d.id)+"）</label>　"+esc(STATUS_NAME[d.status]||d.status)+
+(d.flags.length?"<br>"+d.flags.map(f=>"<span class='st pending'>"+esc(FLAG_NAME[f]||f)+"</span>").join(" "):"")+
+"<br>等級 "+esc(d.tier)+"：客人 "+num0(d.customers)+" / "+num0(d.limit)+(d.customers>d.limit?"（超出 "+(d.customers-d.limit)+" 位）":"")+"　進行中 "+num0(d.active)+"　訂單 "+num0(d.bookings)+
+"<br>聯絡："+esc(d.contact||"-")+"　"+esc(d.phone||"")+"　城市："+esc(d.city||"-")+"　到期："+esc(d.expiresOn||"未設定")+"　繳費："+esc(BILL_NAME[d.billing]||d.billing)+
+(d.fallback&&d.fallback.length?"<br><span class='muted'>仍沿用舊預設："+esc(d.fallback.join("、"))+"</span>":"")+
+"<br><span class='muted'>預約網址："+esc(d.formUrl)+"</span><br>LINE 設定："+lineSum(d.line)+"　後台帳號 "+num0(d.accounts)+" 個<br>"+
 "<button onclick=\"openDriver('"+esc(d.id)+"')\">進入司機後台</button>"+
 (d.status==="active"?"<button class='ghost' onclick=\"setDrvStatus('"+esc(d.id)+"','suspended')\">停用</button>":"<button onclick=\"setDrvStatus('"+esc(d.id)+"','active')\">開通</button>")+
 " "+tierSel(d)+"<button class='ghost' onclick=\"setDrvTier('"+esc(d.id)+"')\">改等級</button>"+
+"<details style='margin-top:8px'><summary>聯絡資料與到期</summary>"+
+[["contact","聯絡人"],["phone","電話"],["city","城市（例：台中市）"],["expiresOn","到期日（YYYY-MM-DD）"],["note","備註"]].map(f=>"<label>"+esc(f[1])+"<br><input id='pf-"+esc(d.id)+"-"+f[0]+"' value='"+esc(d[f[0]]||"")+"' style='width:100%'></label><br>").join("")+
+"<label>繳費狀態 <select id='pf-"+esc(d.id)+"-billing' style='padding:10px'>"+Object.keys(BILL_NAME).map(k=>"<option value='"+k+"'"+(k===d.billing?" selected":"")+">"+BILL_NAME[k]+"</option>").join("")+"</select></label><br>"+
+"<button onclick=\"saveProfile('"+esc(d.id)+"')\">儲存聯絡資料</button></details>"+
 "<details style='margin-top:8px'><summary>LINE 設定與後台帳號</summary>"+
 LINE_FIELDS.map(f=>"<label>"+esc(f[1])+"　<span class='muted'>"+esc((d.line&&d.line[f[0]])||"未設定")+"</span><br><input id='ln-"+esc(d.id)+"-"+f[0]+"' type='"+(f[0]==="messagingToken"||f[0]==="channelSecret"?"password":"text")+"' autocomplete='off' placeholder='留空表示不變' style='width:100%'></label><br>").join("")+
 "<button onclick=\"saveLine('"+esc(d.id)+"')\">儲存 LINE 設定</button>"+
+"<div style='margin-top:8px'>官方帳號："+(d.oa&&d.oa.name?esc(d.oa.name)+"（@"+esc(String(d.oa.basicId||"").replace(/^@/,""))+"）　<span class='muted'>驗證於 "+esc(String(d.oa.checkedAt).slice(0,16).replace("T"," "))+"</span>":"<span class='muted'>還沒驗證</span>")+
+"<br>預約圖文選單："+(d.oa&&d.oa.richMenu?"已由平台設定（"+esc(String(d.oa.richMenuAt).slice(0,10))+"）":"<span class='muted'>未設定</span>")+
+(d.menuLink?"<br><span class='muted'>選單連結："+esc(d.menuLink)+"</span>":"")+
+"<br><button class='ghost' onclick=\"oaCheck('"+esc(d.id)+"')\">驗證推播 token</button><button class='ghost' onclick=\"setupMenu('"+esc(d.id)+"')\">設定預約圖文選單</button></div>"+
 "<br><label>司機的後台 LINE userId（登入被拒時畫面上那串 U 開頭代碼）<br><input id='acct-"+esc(d.id)+"' style='width:100%'></label><br>"+
-"<button onclick=\"bindAcct('"+esc(d.id)+"',false)\">綁定</button><button class='ghost' onclick=\"bindAcct('"+esc(d.id)+"',true)\">移除</button></details></div>").join("")+
-"<div class='card'><h3 style='margin-top:0'>新增司機</h3><input id='nd-id' placeholder='代號（小寫英文、數字、減號，例：wang）' style='width:100%'><br><input id='nd-brand' placeholder='品牌名稱（例：王大哥計程車）' style='width:100%'><br><button onclick='createDriver()'>新增</button><div class='muted'>新增後是「待開通」，填好 LINE 設定再按開通。</div></div>";}
+"<button onclick=\"bindAcct('"+esc(d.id)+"',false)\">綁定</button><button class='ghost' onclick=\"bindAcct('"+esc(d.id)+"',true)\">移除</button></details></div>").join("")||"<div class='card'>沒有符合的司機</div>";
+if(num0(j.pages)>1)h+="<div class='card' style='text-align:center'>"+(j.page>1?"<button class='ghost' onclick=\"setDQ('page',"+(j.page-1)+")\">上一頁</button>":"")+" 第 "+num0(j.page)+" / "+num0(j.pages)+" 頁 "+(j.page<j.pages?"<button class='ghost' onclick=\"setDQ('page',"+(j.page+1)+")\">下一頁</button>":"")+"</div>";
+h+="<div class='card'><h3 style='margin-top:0'>新增司機</h3><input id='nd-id' placeholder='代號（小寫英文、數字、減號，例：wang）' style='width:100%'><br><input id='nd-brand' placeholder='品牌名稱（例：王大哥計程車）' style='width:100%'><br><input id='nd-phone' placeholder='電話（選填）' style='width:48%'> <input id='nd-city' placeholder='城市（選填）' style='width:48%'><br><button onclick='createDriver()'>新增</button><div class='muted'>新增後是「待開通」，填好 LINE 設定再按開通。</div></div>";
+out.innerHTML=h;}
+function selOne(cb){const id=cb.getAttribute("data-id");if(cb.checked)SEL.add(id);else SEL.delete(id);document.getElementById("selCount").textContent=SEL.size;}
+function selPage(on){(window.__pageIds||[]).forEach(id=>on?SEL.add(id):SEL.delete(id));document.querySelectorAll(".dsel").forEach(cb=>cb.checked=on);document.getElementById("selCount").textContent=SEL.size;}
+async function batchDo(kind){const ids=[...SEL];if(!ids.length){toast("請先勾選司機");return;}if(ids.length>100){toast("一次最多 100 位");return;}
+const body=kind==="tier"?{action:"tier",value:document.getElementById("batchTier").value}:{action:"status",value:kind};
+const what=kind==="tier"?"把 "+ids.length+" 位司機改成 "+body.value:(kind==="suspended"?"停用 "+ids.length+" 位司機（他們的客人將不能線上預約）":"開通 "+ids.length+" 位司機");
+if(!await ask("確定"+what+"？"))return;
+const r=await fetch("/admin/drivers/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({ids},body))});const j=await r.json().catch(()=>({}));
+if(!r.ok){toast(j.message||j.error||"失敗");return;}toast("已完成 "+j.done.length+" 位"+(j.skipped&&j.skipped.length?"，略過 "+j.skipped.length+" 位":""));SEL.clear();showDashboard(true);}
+async function saveProfile(id){const body={};["contact","phone","city","expiresOn","note","billing"].forEach(k=>{const el=document.getElementById("pf-"+id+"-"+k);if(el)body[k]=el.value.trim();});
+if(await api("/admin/drivers/"+id+"/profile",body)){toast("聯絡資料已儲存");showDashboard(true);}}
+async function oaCheck(id){const r=await fetch("/admin/drivers/"+id+"/oa-check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json().catch(()=>({}));
+if(!r.ok){toast(j.message||j.error||"驗證失敗");return;}toast("token 有效："+(j.name||"")+(j.basicId?"（"+j.basicId+"）":""));showDashboard(true);}
+async function setupMenu(id){if(!await ask("這會把這位司機官方帳號的預設圖文選單換成「我要預約／我的預約」。司機在官方帳號後台自己做的選單會被蓋過。確定？"))return;
+const r=await fetch("/admin/drivers/"+id+"/richmenu",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json().catch(()=>({}));
+if(!r.ok){toast(j.message||j.error||"設定失敗");return;}toast("預約圖文選單已設定");showDashboard(true);}
+function exportDrivers(){location.href="/admin/drivers/export?"+dqString({page:""});}
 function openDriver(id){sessionStorage.setItem("drv",id);load();}
 async function setDrvStatus(id,s){if(s==="suspended"&&!await ask("停用後，這位司機的客人就不能線上預約。確定停用 "+id+"？"))return;
-if(await api("/admin/drivers/"+id+"/status",{status:s})){toast(s==="active"?"已開通":"已停用");showDashboard();}}
-async function setDrvTier(id){const t=document.getElementById("tier-"+id).value;if(await api("/admin/drivers/"+id+"/tier",{tier:t})){toast("等級已改為 "+t);showDashboard();}}
+if(await api("/admin/drivers/"+id+"/status",{status:s})){toast(s==="active"?"已開通":"已停用");showDashboard(true);}}
+async function setDrvTier(id){const t=document.getElementById("tier-"+id).value;if(await api("/admin/drivers/"+id+"/tier",{tier:t})){toast("等級已改為 "+t);showDashboard(true);}}
 async function saveLine(id){const body={};LINE_FIELDS.forEach(f=>{const el=document.getElementById("ln-"+id+"-"+f[0]);if(el&&el.value.trim())body[f[0]]=el.value.trim();});
-if(!Object.keys(body).length){toast("沒有填任何欄位");return;}if(await api("/admin/drivers/"+id+"/line",body)){toast("LINE 設定已加密儲存");showDashboard();}}
+if(!Object.keys(body).length){toast("沒有填任何欄位");return;}if(await api("/admin/drivers/"+id+"/line",body)){toast("LINE 設定已加密儲存");showDashboard(true);}}
 async function bindAcct(id,remove){const v=document.getElementById("acct-"+id).value.trim();if(!v){toast("請填 LINE userId");return;}
-if(remove&&!await ask("移除這個後台帳號？"))return;if(await api("/admin/drivers/"+id+"/accounts",{lineUserId:v,remove})){toast(remove?"已移除":"已綁定");showDashboard();}}
-async function createDriver(){const id=document.getElementById("nd-id").value.trim().toLowerCase(),brand=document.getElementById("nd-brand").value.trim();
-if(await api("/admin/drivers",{id,brand})){toast("已新增 "+id);showDashboard();}}
+if(remove&&!await ask("移除這個後台帳號？"))return;if(await api("/admin/drivers/"+id+"/accounts",{lineUserId:v,remove})){toast(remove?"已移除":"已綁定");showDashboard(true);}}
+async function createDriver(){const id=document.getElementById("nd-id").value.trim().toLowerCase(),brand=document.getElementById("nd-brand").value.trim(),phone=document.getElementById("nd-phone").value.trim(),city=document.getElementById("nd-city").value.trim();
+if(await api("/admin/drivers",{id,brand,phone,city})){toast("已新增 "+id);showDashboard(true);}}
 function AH(){const k=sessionStorage.getItem("ak");return k?{"x-admin-key":k}:{};}
 function showLogin(msg){document.getElementById("login").style.display="";document.getElementById("out").innerHTML="";document.getElementById("meBar").style.display="none";document.getElementById("loginMsg").textContent=msg||"";}
 function keyLogin(){sessionStorage.setItem("ak",document.getElementById("k").value);document.getElementById("k").value="";load();}
@@ -216,7 +265,7 @@ el.append(document.createTextNode((me.name?me.name+"・":"")+(me.role==="admin"?
 const b=document.createElement("button");b.className="ghost";b.textContent="登出";b.onclick=logout;el.append(b);
 if(me.role==="admin"&&drv){const v=document.createElement("div");v.style.margin="6px 0";
 v.append(document.createTextNode("正在查看司機："+drv.id+"（管理者查看會留下紀錄）　"));
-const back=document.createElement("button");back.textContent="回司機清單";back.onclick=showDashboard;v.append(back);el.append(v);}}
+const back=document.createElement("button");back.textContent="回司機清單";back.onclick=()=>showDashboard();v.append(back);el.append(v);}}
 function tierBox(j){if(!j.me||j.me.role!=="admin")return "";const t=(j.settings||{}).tier||"Lite";
 return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' style='padding:10px'>"+["Lite","Plus","Pro"].map(x=>"<option"+(x===t?" selected":"")+">"+x+"</option>").join("")+"</select> <button onclick='saveTier()'>儲存等級</button>"+(j.driver&&j.driver.id==="felix"?migrateBox(j):"");}
 const MODE_NAME={kv:"KV（現行）",dual:"雙寫（讀 KV，寫 KV＋D1）",d1:"D1（讀 D1，寫 D1＋KV）",d1only:"只用 D1"};

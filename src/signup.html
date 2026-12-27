@@ -60,6 +60,15 @@ button:disabled{background:#c9c2b4}
   <label class="f">品牌名稱 <span>（官方帳號要用的名字，例：阿明多元計程車）</span><input type="text" id="brand" maxlength="30" autocomplete="organization"></label>
   <label class="f">你的稱呼<input type="text" id="contact" maxlength="30" autocomplete="name"></label>
   <label class="f">手機<input type="tel" id="phone" maxlength="20" inputmode="tel" autocomplete="tel" placeholder="09xx-xxx-xxx"></label>
+  <div class="f"><b>司機類型</b> <span>（本系統只開放小黃與可指定司機車隊的多元計程車司機）</span>
+    <div class="plans" style="margin-top:6px">
+      <label class="plan"><input type="radio" name="dtype" value="taxi"><div><b>小黃</b><small>裝計費表的計程車（含個人計程車、靠行、合作社）</small></div></label>
+      <label class="plan"><input type="radio" name="dtype" value="multi"><div><b>多元</b><small>多元化計程車，所屬車隊可以讓客人指定司機</small></div></label>
+    </div></div>
+  <div id="multiBox" style="display:none">
+    <label class="f">所屬車隊名稱 <span>（例：國通）</span><input type="text" id="fleet" maxlength="30"></label>
+    <div style="background:#eef6ff;border:2px solid #5b8def;border-radius:12px;padding:12px 14px;margin:4px 0 12px;font-size:16px">提醒：多元司機要所屬車隊可以讓客人指定司機，才能用這套系統。司機確認接單後，客人會收到訊息，請他撥打你車隊的叫車電話、指定你的駕駛編號完成正式派單。</div>
+  </div>
   <label class="f">牌照縣市 <span>（你的計程車牌照登記在哪個縣市；離島目前還沒開放）</span><select id="city" style="width:100%;font-size:18px;padding:12px;border-radius:12px"><option value="">請選擇</option><option>基隆市</option><option>臺北市</option><option>新北市</option><option>桃園市</option><option>新竹市</option><option>新竹縣</option><option>苗栗縣</option><option>臺中市</option><option>彰化縣</option><option>南投縣</option><option>雲林縣</option><option>嘉義市</option><option>嘉義縣</option><option>臺南市</option><option>高雄市</option><option>屏東縣</option><option>宜蘭縣</option><option>花蓮縣</option><option>臺東縣</option></select><span class="hint" style="display:block;font-size:14px;color:#7a6a4d;margin-top:4px">我們會依縣市幫你預設高鐵站和機場，開通後還能加開鄰近站點。</span></label>
   <label class="f">LINE ID <span>（選填，方便我們用 LINE 聯絡你）</span><input type="text" id="lineId" maxlength="30"></label>
   <label class="f">想說的話 <span>（選填）</span><textarea id="note" maxlength="200"></textarea></label>
@@ -94,16 +103,19 @@ const PLAN_NOTE={Free:"免費版，不用付款",Lite:"試用期間免費，之�
 $("plans").innerHTML=PLANS.map(p=>"<label class='plan'><input type='radio' name='plan' value='"+esc(p.id)+"'"+(p.id===pick?" checked":"")+"><div><b>"+esc(p.id)+"</b>　熟客 "+esc(p.limit.toLocaleString())+" 位<small>"+esc(PLAN_NOTE[p.id]||"")+"</small></div></label>").join("");
 function check(){
   const phone=$("phone").value.replace(/\D/g,"");
-  const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("city").value&&$("agree").checked&&document.querySelector("input[name=plan]:checked");
+  const ok=$("brand").value.trim().length>=2&&$("contact").value.trim()&&phone.length>=9&&phone.length<=10&&$("city").value&&$("agree").checked&&document.querySelector("input[name=plan]:checked")&&dtype()&&(dtype()!=="multi"||$("fleet").value.trim().length>=2);
+  $("multiBox").style.display=dtype()==="multi"?"":"none";
   $("send").disabled=!ok;
-  const miss=[];if($("brand").value.trim().length<2)miss.push("品牌名稱");if(!$("contact").value.trim())miss.push("稱呼");if(phone.length<9||phone.length>10)miss.push("手機");if(!$("city").value)miss.push("牌照縣市");if(!$("agree").checked)miss.push("勾選確認");
+  const miss=[];if($("brand").value.trim().length<2)miss.push("品牌名稱");if(!$("contact").value.trim())miss.push("稱呼");if(phone.length<9||phone.length>10)miss.push("手機");if(!dtype())miss.push("司機類型");if(dtype()==="multi"&&$("fleet").value.trim().length<2)miss.push("車隊名稱");if(!$("city").value)miss.push("牌照縣市");if(!$("agree").checked)miss.push("勾選確認");
   $("msg").textContent=ok?"":"還缺："+miss.join("、");
 }
-["brand","contact","phone"].forEach(id=>$(id).addEventListener("input",check));$("agree").addEventListener("change",check);$("city").addEventListener("change",check);
+const dtype=()=>{const x=document.querySelector("input[name=dtype]:checked");return x?x.value:"";};
+document.querySelectorAll("input[name=dtype]").forEach(x=>x.addEventListener("change",check));
+["brand","contact","phone","fleet"].forEach(id=>$(id).addEventListener("input",check));$("agree").addEventListener("change",check);$("city").addEventListener("change",check);
 $("plans").addEventListener("change",check);check();
 $("f").addEventListener("submit",async e=>{e.preventDefault();if($("send").disabled)return;
   $("send").disabled=true;$("send").textContent="送出中…";
-  const body={plan:document.querySelector("input[name=plan]:checked").value,brand:$("brand").value.trim(),contact:$("contact").value.trim(),phone:$("phone").value.trim(),city:$("city").value.trim(),lineId:$("lineId").value.trim(),note:$("note").value.trim(),website:$("website").value,agree:$("agree").checked};
+  const body={plan:document.querySelector("input[name=plan]:checked").value,brand:$("brand").value.trim(),contact:$("contact").value.trim(),phone:$("phone").value.trim(),city:$("city").value.trim(),driverType:dtype(),fleet:dtype()==="multi"?$("fleet").value.trim():"",lineId:$("lineId").value.trim(),note:$("note").value.trim(),website:$("website").value,agree:$("agree").checked};
   try{const r=await fetch("/signup/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
     if(!r.ok){$("msg").textContent=j.message||"送出失敗，請稍後再試";$("send").disabled=false;$("send").textContent="送出申請";return;}
     $("f").style.display="none";$("appId").textContent=j.id;$("done").style.display="block";window.scrollTo(0,0);

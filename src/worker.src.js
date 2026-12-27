@@ -280,7 +280,8 @@ async function verifyMigration(env) {
 const DRIVER_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 // Felix 的舊設定（D1 裡還沒填時才用），其他司機沒有任何預設值
 const FELIX_FALLBACK = {
-  settings: { brand: "Felix Taxi", headline: "Felix 多元計程車", plate: "TEH-5858", carModel: "Corolla Cross 油電車", carColor: "白色" },
+  settings: { brand: "Felix Taxi", headline: "Felix 多元計程車", plate: "TEH-5858", carModel: "Corolla Cross 油電車", carColor: "白色",
+    driverType: "multi", fleet: "國通", phone1: "0800-058-383", phone2: "04-2375-8383" }, // 使用者 2026-12-28：Felix 是國通車隊多元；駕駛編號不給預設，沒填就不顯示進線那段
   creds: { loginChannelId: CLIENT_ID, liffId: "2013437791-xZNCtVXy" },
 };
 const SECRET_FIELDS = ["loginChannelId", "liffId", "messagingToken", "channelSecret"];
@@ -475,23 +476,66 @@ async function handleLogin(req, env, url, platform) {
   return null;
 }
 
+// ---------- 司機類型（使用者 2026-12-28 定案：只開放小黃、可指定司機車隊的多元司機） ----------
+const DRIVER_TYPES = { taxi: "小黃", multi: "多元" };
+const normType = v => Object.prototype.hasOwnProperty.call(DRIVER_TYPES, v) ? v : "";
+const fleetLabel = f => { f = String(f || "").trim(); return !f ? "所屬車隊" : /(車隊|車行)$/.test(f) ? f : f + "車隊"; };
+// 給客人看的車資說明；類型未設定就不顯示
+const fareLine = st => st.driverType === "taxi" ? "車資：依計費表（跳錶）收費" : st.driverType === "multi" ? "車資：依" + fleetLabel(st.fleet) + "規定收費" : "";
+// 多元司機確認接單後，請客人進線車隊指定駕駛編號（舊版 Felix 確認訊息，2026-12-26 1f7cd9e 之前）；缺叫車電話或駕駛編號就不顯示
+const callStepOn = st => st.driverType === "multi" && !!String(st.phone1 || st.phone2 || "").trim() && !!String(st.driverNo || "").trim();
+// 客人表單用：車資說明＋多元的派單提醒
+const fareView = st => ({ type: st.driverType || "", fare: fareLine(st),
+  call: callStepOn(st) ? "司機確認接單後，會請你撥打" + fleetLabel(st.fleet) + "叫車電話、指定駕駛編號，完成正式派單。" : "" });
+
 // ---------- LINE 推播（用該司機自己的 Messaging API token） ----------
 const CONFIRM_NOTE = brand => "本趟為預約載客，由 " + brand + " 合格計程車駕駛為您服務，車輛依規定投保相關保險 🛡️";
 async function pushConfirm(drv, rec) {
   const token = drv.creds.messagingToken; if (!token) return;
   const st = drv.settings, brand = st.brand || "司機";
   const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
-  const flex = { type: "flex", altText: brand + " 已確認接單 " + rec.datetime + " " + rec.type,
-    contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents: [
+  const fare = fareLine(st), call = callStepOn(st);
+  const detail = { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : "") + (fare ? "\n" + fare : ""), wrap: true };
+  const cancelRule = "如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。";
+  let contents;
+  if (call) {
+    // 多元：請客人進線車隊、指定駕駛編號完成正式派單（文字沿用舊版 Felix 確認訊息）
+    const fleet = String(st.fleet || "").trim() || "所屬車隊", phone1 = String(st.phone1 || st.phone2).trim(), phone2 = st.phone1 ? String(st.phone2 || "").trim() : "";
+    const custIsMobile = /^09/.test(String(rec.phone || "").replace(/\D/g, ""));
+    const callNum = custIsMobile ? (phone2 || phone1) : phone1;
+    contents = [
+      { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨\n剩最後一步，完成正式派單 👇", weight: "bold", size: "lg", wrap: true },
+      { type: "text", text: "👇 請按下方綠色按鈕，撥打" + fleet + "派遣平台，告訴客服指定駕駛編號，完成正式派單", wrap: true },
+      { type: "text", text: "叫車電話：" + phone1 + (phone2 ? "\n叫車電話：" + phone2 : ""), wrap: true },
+      { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
+        { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
+        { type: "text", text: String(st.driverNo).trim(), align: "center", color: "#E53935", weight: "bold", size: "4xl" },
+        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#B03A2E", weight: "bold", size: "xl" }] : []),
+        ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
+      ]},
+      { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: ("📞 現在就撥 " + callNum).slice(0, 40), uri: "tel:" + callNum.replace(/[^0-9+]/g, "") } },
+      ...(phone2 ? [{ type: "text", text: custIsMobile ? "（免付費 " + phone1 + " 限市話撥打）" : "（市話撥打免付費專線）", size: "sm", color: "#888888", align: "center", wrap: true }] : []),
+      { type: "separator" },
+      { type: "text", text: "預約內容", weight: "bold", size: "sm", color: "#555555" },
+      { ...detail, size: "sm", color: "#555555" },
+      { type: "text", text: "💛 暖心提醒", weight: "bold" },
+      { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },
+      { type: "text", text: cancelRule, size: "sm", color: "#888888", wrap: true },
+    ];
+  } else {
+    contents = [
       { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
-      { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : ""), wrap: true },
+      detail,
       ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
         ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" }] : []),
         ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
       ]}] : []),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
-      { type: "text", text: CONFIRM_NOTE(brand) + "\n如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。\n謝謝您的信任預約！🙏", wrap: true },
-    ]}}};
+      { type: "text", text: CONFIRM_NOTE(brand) + "\n" + cancelRule + "\n謝謝您的信任預約！🙏", wrap: true },
+    ];
+  }
+  const flex = { type: "flex", altText: brand + (call ? " 已確認接單，請進線" + (String(st.fleet || "").trim() || "所屬車隊") + "指定駕駛編號 " + String(st.driverNo).trim() : " 已確認接單 " + rec.datetime + " " + rec.type),
+    contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents } } };
   await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify({ to: rec.userId, messages: [flex] }),
@@ -612,6 +656,7 @@ function renderForm(drv) {
     .replace('const API="__API_URL__";', "const API=" + JSON.stringify("/d/" + drv.id) + ";")
     .replace('const LIFF_ID = "__LIFF_ID__";', "const LIFF_ID = " + JSON.stringify(liff) + ";")
     .replace("__PLACES__", JSON.stringify(placeView(driverPlaces(drv.rawSettings || drv.settings))).replace(/</g, "\\u003c"))
+    .replace("__FARE__", JSON.stringify(fareView(drv.settings)).replace(/</g, "\\u003c"))
     .split("__BRAND__").join(escHtml(brand))
     .split("__HEADLINE__").join(escHtml(headline));
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -759,12 +804,14 @@ async function listDrivers(env, url) {
     const st = r.settings ? JSON.parse(r.settings) : {}; const tier = tierOf(st); const limit = TIER_LIMIT[tier];
     const line = r.hints ? JSON.parse(r.hints) : {}; const isFelix = r.id === DRIVER_ID;
     const fallback = isFelix && fb ? felixFallbackFields(st, line) : [];
+    const eff = isFelix && fb ? { ...FELIX_FALLBACK.settings, ...Object.fromEntries(Object.entries(st).filter(([, v]) => v !== "" && v != null)) } : st;
  const sh = sharedLiff(env);
     const has = k => !!line[k] || (sh && !line.liffId && (k === "liffId" || k === "loginChannelId")) || (isFelix && fb && k !== "channelSecret" && k in FELIX_FALLBACK.creds) || (isFelix && fb && k === "messagingToken" && !!env.LINE_TOKEN);
     const missing = [];
     if (!has("liffId") || !has("loginChannelId")) missing.push("LIFF／Login 頻道");
     if (!has("messagingToken")) missing.push("推播 token");
     if (!r.accounts) missing.push("後台帳號");
+    if (eff.driverType === "multi" && !callStepOn(eff)) missing.push("車隊叫車電話與駕駛編號");
     const flags = [];
     if (r.customers > limit) flags.push("over_limit"); else if (r.customers >= Math.floor(limit * 0.9)) flags.push("near_limit");
     if (r.expires_on && r.expires_on < today) flags.push("expired"); else if (r.expires_on && r.expires_on <= soon) flags.push("expiring");
@@ -775,6 +822,7 @@ async function listDrivers(env, url) {
       customers: r.customers, bookings: r.bookings, active: r.active, accounts: r.accounts, line, formUrl: url.origin + "/d/" + r.id + "/",
       contact: r.contact || "", phone: r.phone || "", city: r.city || "", expiresOn: r.expires_on || "", billing: r.billing || "none", note: r.note || "",
       plateCity: driverPlaces(st).city, plateCitySet: !!driverPlaces(st).plateCity,
+      driverType: eff.driverType || "", fleet: eff.fleet || "",
       flags, missing, ready: !missing.length, fallback,
       oa: { name: r.bot_name || "", basicId: r.basic_id || "", checkedAt: r.checked_at || "", richMenu: !!r.rich_menu_id, richMenuAt: r.rich_menu_at || "" },
       menuLink: line.liffId ? "" : (sh ? "https://liff.line.me/" + sh.liffId + "/" + r.id : (isFelix && fb ? "https://liff.line.me/" + FELIX_FALLBACK.creds.liffId : "")) };
@@ -782,8 +830,8 @@ async function listDrivers(env, url) {
 }
 const csvCell = v => { let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
 function driversCsv(list) {
-  const head = ["代號", "品牌", "狀態", "等級", "客人數", "名額", "進行中", "訂單", "聯絡人", "電話", "城市", "到期日", "繳費", "LINE 設定齊全", "建立時間", "備註"];
-  const rows = list.map(d => [d.id, d.brand, d.status, d.tier, d.customers, d.limit, d.active, d.bookings, d.contact, d.phone, d.city, d.expiresOn, d.billing, d.ready ? "是" : "否：" + d.missing.join("、"), d.createdAt, d.note].map(csvCell).join(","));
+  const head = ["代號", "品牌", "類型", "車隊", "狀態", "等級", "客人數", "名額", "進行中", "訂單", "聯絡人", "電話", "城市", "到期日", "繳費", "LINE 設定齊全", "建立時間", "備註"];
+  const rows = list.map(d => [d.id, d.brand, DRIVER_TYPES[d.driverType] || "未設定", d.fleet, d.status, d.tier, d.customers, d.limit, d.active, d.bookings, d.contact, d.phone, d.city, d.expiresOn, d.billing, d.ready ? "是" : "否：" + d.missing.join("、"), d.createdAt, d.note].map(csvCell).join(","));
   return "\ufeff" + head.join(",") + "\n" + rows.join("\n");
 }
 const csvResponse = (text, name) => new Response(text, { headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store",
@@ -842,9 +890,9 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
   if ((p === "/admin/drivers" || p === "/admin/drivers/export") && req.method === "GET") {
     const all = await listDrivers(env, url);
     const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-    const fStatus = url.searchParams.get("status") || "", fTier = url.searchParams.get("tier") || "", fCity = url.searchParams.get("city") || "", fFlag = url.searchParams.get("flag") || "";
+    const fStatus = url.searchParams.get("status") || "", fTier = url.searchParams.get("tier") || "", fCity = url.searchParams.get("city") || "", fFlag = url.searchParams.get("flag") || "", fType = url.searchParams.get("type") || "";
     const list = all.filter(d => (!q || [d.id, d.brand, d.phone, d.contact].some(v => String(v || "").toLowerCase().includes(q)))
-      && (!fStatus || d.status === fStatus) && (!fTier || d.tier === fTier) && (!fCity || d.city === fCity) && (!fFlag || d.flags.includes(fFlag)));
+      && (!fStatus || d.status === fStatus) && (!fTier || d.tier === fTier) && (!fCity || d.city === fCity) && (!fFlag || d.flags.includes(fFlag)) && (!fType || (fType === "none" ? !d.driverType : d.driverType === fType)));
     if (p === "/admin/drivers/export") {
       await audit(platform, { action: "driver_export", actor: auth.sub, count: list.length });
       return csvResponse(driversCsv(list), "司機名單_" + twDate(new Date()) + ".csv");
@@ -894,10 +942,12 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     if (!DRIVER_ID_RE.test(id)) return ajson({ error: "bad_id", message: "司機代號只能用小寫英文、數字、減號，2～32 字" }, 400);
     if (await DB.prepare("SELECT 1 FROM drivers WHERE id=?").bind(id).first()) return ajson({ error: "exists", message: "這個代號已經有人用了" }, 409);
     const brand = String(body.brand || "").trim().slice(0, 50);
+    if (body.driverType && !normType(body.driverType)) return ajson({ error: "bad_input", message: "司機類型只能是小黃或多元" }, 400);
+    const typeSet = body.driverType ? { driverType: normType(body.driverType), ...(String(body.fleet || "").trim() ? { fleet: String(body.fleet).trim().slice(0, 50) } : {}) } : {};
     const prof = cleanProfile(body); if (prof.error) return ajson({ error: "bad_profile", message: prof.error }, 400);
     await DB.batch([
       DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
-      DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand, ...cityDefaults(normCity(body.city)) }), now),
+      DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier: "Lite", brand, ...typeSet, ...cityDefaults(normCity(body.city)) }), now),
       profileStmt(DB, id, prof, now),
     ]);
     await audit(platform, { action: "driver_create", actor: auth.sub, driverId: id });
@@ -1027,7 +1077,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const body = await req.json().catch(() => ({}));
     const tier = tierOf(settings);
     if (body.reset) { // 重製只清車與時段設定；等級和營業範圍（牌照縣市、站點）保留
-      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup"]) if (settings[f] !== undefined) keep[f] = settings[f];
+      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo"]) if (settings[f] !== undefined) keep[f] = settings[f];
       await store.putSettings(keep); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
     const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
     const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
@@ -1036,6 +1086,8 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
     for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
     for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
+    if ("driverType" in body) { if (!asAdmin) return ajson({ error: "forbidden", message: "司機類型只有管理者能改" }, 403);
+      if (body.driverType !== "" && !normType(body.driverType)) return ajson({ error: "bad_input", message: "司機類型只能是小黃或多元" }, 400); next.driverType = normType(body.driverType); }
     // 營業範圍：牌照縣市、高鐵站、機場；「只送機」只有管理者能改
     if ("plateCity" in body) { const c = normCity(body.plateCity); if (!c) return ajson({ error: "bad_city", message: "牌照縣市不正確（離島目前還沒開放）" }, 400); next.plateCity = c; }
     if ("hsrStations" in body) { const v = kindIds(body.hsrStations, "hsr"); if (!v) return ajson({ error: "bad_input", message: "高鐵站不正確" }, 400); next.hsrStations = v; }
@@ -1103,6 +1155,7 @@ async function signupApply(req, env, url) {
   const b = await req.json().catch(() => null);
   if (!b || typeof b !== "object") return json({ error: "bad_input", message: "資料不完整" }, 400);
   if (b.website) return json({ ok: true, id: "S-" + randToken(4) }); // 機器人欄位：假裝成功，不寫入
+  const driverType = normType(String(b.driverType || "")), fleet = clip(b.fleet, 30);
   const plan = String(b.plan || ""), brand = clip(b.brand, 30), contact = clip(b.contact, 30), phone = clip(b.phone, 20), city = clip(b.city, 10), lineId = clip(b.lineId, 30), note = clip(b.note, 200);
   const digits = phone.replace(/\D/g, "");
   if (!TRIAL_PLANS.includes(plan)) return json({ error: "bad_input", message: "請選方案" }, 400);
@@ -1110,6 +1163,8 @@ async function signupApply(req, env, url) {
   if (!contact) return json({ error: "bad_input", message: "請填稱呼" }, 400);
   if (!/^[0-9+\-() ]{9,20}$/.test(phone) || digits.length < 9 || digits.length > 10) return json({ error: "bad_input", message: "手機格式不正確" }, 400);
   if (!normCity(city)) return json({ error: "bad_input", message: "請選牌照縣市（離島目前還沒開放）" }, 400);
+  if (!driverType) return json({ error: "bad_input", message: "請選司機類型（小黃或多元）" }, 400);
+  if (driverType === "multi" && fleet.length < 2) return json({ error: "bad_input", message: "多元司機請填所屬車隊名稱" }, 400);
   if (b.agree !== true) return json({ error: "bad_input", message: "請勾選確認" }, 400);
   // 同一個 IP 一小時最多 5 筆
   const ip = req.headers.get("CF-Connecting-IP") || "";
@@ -1123,8 +1178,15 @@ async function signupApply(req, env, url) {
   if (dup) return json({ ok: true, id: dup.id, trialMonths: TRIAL_MONTHS });
   const id = "S" + twDate(new Date()).replace(/-/g, "").slice(2) + "-" + randToken(3).toUpperCase();
   const now = new Date().toISOString();
-  await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'new',?,?)`)
-    .bind(id, plan, brand, contact, phone, digits, normCity(city), lineId, note, now, now).run();
+  const fl = driverType === "multi" ? fleet : "";
+  try {
+    await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,driver_type,fleet,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,'new',?,?)`)
+      .bind(id, plan, brand, contact, phone, digits, normCity(city), lineId, note, driverType, fl, now, now).run();
+  } catch (e) { // 資料表還沒加 driver_type、fleet 欄位（schema_2026-12-28_driver_type.sql 還沒跑）：先寫進備註，申請不中斷
+    const tag = "［" + DRIVER_TYPES[driverType] + (fl ? "・" + fl : "") + "］";
+    await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'new',?,?)`)
+      .bind(id, plan, brand, contact, phone, digits, normCity(city), lineId, (tag + note).slice(0, 240), now, now).run();
+  }
   return json({ ok: true, id, trialMonths: TRIAL_MONTHS });
 }
 
@@ -1136,8 +1198,9 @@ async function handleSignupAdmin(req, env, url, auth, platform) {
   if (!env.DB) return ajson({ error: "no_d1", message: "需要 D1" }, 400);
   const DB = env.DB, now = new Date().toISOString();
   if (p === "/admin/signups" && req.method === "GET") {
-    const { results } = await DB.prepare("SELECT id,plan,brand,contact,phone,city,line_id,note,status,driver_id,created_at FROM signup_applications ORDER BY created_at DESC LIMIT 200").all();
-    return ajson({ signups: results.map(r => ({ id: r.id, plan: r.plan, brand: r.brand, contact: r.contact, phone: r.phone, city: r.city, lineId: r.line_id, note: r.note, status: r.status, driverId: r.driver_id, createdAt: r.created_at })),
+    const { results } = await DB.prepare("SELECT * FROM signup_applications ORDER BY created_at DESC LIMIT 200").all();
+    return ajson({ signups: results.map(r => ({ id: r.id, plan: r.plan, brand: r.brand, contact: r.contact, phone: r.phone, city: r.city, lineId: r.line_id, note: r.note,
+      driverType: normType(r.driver_type || ""), fleet: r.fleet || "", status: r.status, driverId: r.driver_id, createdAt: r.created_at })),
       open: results.filter(r => r.status === "new").length, mode: signupMode(env), trialMonths: TRIAL_MONTHS, payment: payProvider(env) ? payProvider(env).name : "" });
   }
   const m = p.match(/^\/admin\/signups\/([A-Za-z0-9-]{4,40})\/(create|reject)$/);
@@ -1161,7 +1224,7 @@ async function handleSignupAdmin(req, env, url, auth, platform) {
     note: ("線上申請 " + app.id + (app.line_id ? "，LINE ID " + app.line_id : "") + (app.note ? "，" + app.note : "")).slice(0, 200) };
   await DB.batch([
     DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(id, now),
-    DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand, ...cityDefaults(normCity(app.city)) }), now),
+    DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)").bind(id, JSON.stringify({ tier, brand: app.brand, ...(normType(app.driver_type || "") ? { driverType: normType(app.driver_type) } : {}), ...(app.fleet ? { fleet: app.fleet } : {}), ...cityDefaults(normCity(app.city)) }), now),
     profileStmt(DB, id, prof, now),
     DB.prepare("UPDATE signup_applications SET status='approved',driver_id=?,updated_at=? WHERE id=? AND status='new'").bind(id, now, app.id),
   ]);

@@ -33,7 +33,7 @@ async function login(sub){ adminSub = sub; let r = await call("/admin/login"); c
   const m = (r.headers.get("Set-Cookie") || "").match(/fs=[0-9a-f]+/); return m ? m[0] : null; }
 const twToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 function addMonths(ymd, n){ const [y,m,d] = ymd.split("-").map(Number); const t = new Date(Date.UTC(y, m - 1 + n, 1)); const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate(); t.setUTCDate(Math.min(d, last)); return t.toISOString().slice(0, 10); }
-const good = { plan: "Lite", brand: "阿明多元計程車", contact: "阿明", phone: "0912-345-678", city: "台中", lineId: "aming", note: "想試試看", website: "", agree: true };
+const good = { plan: "Lite", brand: "阿明多元計程車", contact: "阿明", phone: "0912-345-678", city: "台中", lineId: "aming", note: "想試試看", website: "", agree: true, driverType: "multi", fleet: "國通" };
 let r, j, h;
 
 // ---- 沒開 SIGNUP ----

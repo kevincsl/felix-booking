@@ -98,13 +98,15 @@ th{color:#96733c}
 <input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel" list="phoneList"><datalist id="phoneList"></datalist>
 <div class="hint">方便司機與您確認預約</div></div>
 
-</div><div id="msg"></div>
+</div><div id="fareBox" style="display:none;margin:12px 0;padding:12px 14px;border-radius:12px;background:#fff8e6;font-size:15px;line-height:1.6"></div><div id="msg"></div>
 <button id="send" disabled>送出預約</button>
 
 <script>
 const API="__API_URL__";
 const LIFF_ID = "__LIFF_ID__";
 // 這位司機的營業站點（Worker 依牌照縣市填入；沒填時＝台中，跟以前一樣）
+const FARE=(()=>{try{return __FARE__}catch(_){return null}})()||{};
+(()=>{const t=[FARE.fare,FARE.call].filter(Boolean);if(!t.length)return;const el=document.getElementById("fareBox");el.textContent=t.join("\n");el.style.whiteSpace="pre-line";el.style.display="";})();
 const PL=(()=>{try{return __PLACES__}catch(_){return null}})()||{city:"臺中市",hsr:[{id:"h-tc",name:"高鐵台中站",pin:"24.112129,120.616321"}],air:[{id:"a-rmq",name:"台中國際機場",pin:"24.25383,120.59968"}]};
 const FLIGHT_RE=/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/;
 const normFlight=v=>String(v||"").toUpperCase().replace(/[\s-]/g,"");

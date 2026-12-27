@@ -133,6 +133,8 @@ CREATE TABLE IF NOT EXISTS signup_applications (
   city         TEXT NOT NULL DEFAULT '',
   line_id      TEXT NOT NULL DEFAULT '',
   note         TEXT NOT NULL DEFAULT '',
+  driver_type  TEXT NOT NULL DEFAULT '',     -- taxi（小黃）／multi（多元）；2026-12-28 新增
+  fleet        TEXT NOT NULL DEFAULT '',     -- 多元司機的車隊名稱
   status       TEXT NOT NULL DEFAULT 'new',  -- new／approved／rejected
   driver_id    TEXT,
   created_at   TEXT NOT NULL,

@@ -483,7 +483,8 @@ const fleetLabel = f => { f = String(f || "").trim(); return !f ? "所屬車隊"
 // 給客人看的車資說明；類型未設定就不顯示
 const fareLine = st => st.driverType === "taxi" ? "車資：依計費表（跳錶）收費" : st.driverType === "multi" ? "車資：依" + fleetLabel(st.fleet) + "規定收費" : "";
 // 多元司機確認接單後，請客人進線車隊指定駕駛編號（舊版 Felix 確認訊息，2026-12-26 1f7cd9e 之前）；缺叫車電話或駕駛編號就不顯示
-const callStepOn = st => st.driverType === "multi" && !!String(st.phone1 || st.phone2 || "").trim() && !!String(st.driverNo || "").trim();
+// callStep：每位司機可關掉這段（預設開）
+const callStepOn = st => st.driverType === "multi" && st.callStep !== false && !!String(st.phone1 || st.phone2 || "").trim() && !!String(st.driverNo || "").trim();
 // 客人表單用：車資說明＋多元的派單提醒
 const fareView = st => ({ type: st.driverType || "", fare: fareLine(st),
   call: callStepOn(st) ? "司機確認接單後，會請你撥打" + fleetLabel(st.fleet) + "叫車電話、指定駕駛編號，完成正式派單。" : "" });
@@ -510,7 +511,7 @@ async function pushConfirm(drv, rec) {
       { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
         { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
         { type: "text", text: String(st.driverNo).trim(), align: "center", color: "#E53935", weight: "bold", size: "4xl" },
-        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#B03A2E", weight: "bold", size: "xl" }] : []),
+        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#E53935", weight: "bold", size: "xl" }] : []), // 車號紅字（使用者 2026-12-28）
         ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
       ]},
       { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: ("📞 現在就撥 " + callNum).slice(0, 40), uri: "tel:" + callNum.replace(/[^0-9+]/g, "") } },
@@ -526,8 +527,8 @@ async function pushConfirm(drv, rec) {
     contents = [
       { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
       detail,
-      ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#E8F5E9", cornerRadius: "12px", paddingAll: "12px", contents: [
-        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#2E7D32", weight: "bold", size: "xl" }] : []),
+      ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
+        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#E53935", weight: "bold", size: "xl" }] : []), // 車號紅字（使用者 2026-12-28）
         ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
       ]}] : []),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
@@ -1077,7 +1078,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const body = await req.json().catch(() => ({}));
     const tier = tierOf(settings);
     if (body.reset) { // 重製只清車與時段設定；等級和營業範圍（牌照縣市、站點）保留
-      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo"]) if (settings[f] !== undefined) keep[f] = settings[f];
+      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo", "callStep"]) if (settings[f] !== undefined) keep[f] = settings[f];
       await store.putSettings(keep); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
     const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
     const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
@@ -1086,6 +1087,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
     for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
     for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
+    if ("callStep" in body) next.callStep = body.callStep !== false; // 多元進線提醒開關，司機自己可改
     if ("driverType" in body) { if (!asAdmin) return ajson({ error: "forbidden", message: "司機類型只有管理者能改" }, 403);
       if (body.driverType !== "" && !normType(body.driverType)) return ajson({ error: "bad_input", message: "司機類型只能是小黃或多元" }, 400); next.driverType = normType(body.driverType); }
     // 營業範圍：牌照縣市、高鐵站、機場；「只送機」只有管理者能改

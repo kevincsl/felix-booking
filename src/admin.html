@@ -304,9 +304,11 @@ const DTYPE={taxi:"小黃",multi:"多元"};
 function fleetLabel(f){f=String(f||"").trim();return !f?"所屬車隊":/(車隊|車行)$/.test(f)?f:f+"車隊";}
 function typeBox(j){const st=j.settings||{},t=st.driverType||"",admin=j.me&&j.me.role==="admin";
 const fare=t==="taxi"?"車資：依計費表（跳錶）收費":t==="multi"?"車資：依"+fleetLabel(st.fleet)+"規定收費":"（未設定類型，客人看不到車資說明）";
-const call=t==="multi"?((st.phone1||st.phone2)&&st.driverNo?"確認訊息會請客人撥打"+fleetLabel(st.fleet)+"叫車電話、指定駕駛編號 "+st.driverNo+" 完成派單。":"<b style='color:#b03a2e'>請填車隊、叫車電話、駕駛編號，確認訊息才會請客人進線車隊指定你。</b>"):"";
+const call=t==="multi"&&st.callStep===false?"已關閉進線提醒，確認訊息不會請客人進線車隊。":t==="multi"?((st.phone1||st.phone2)&&st.driverNo?"確認訊息會請客人撥打"+fleetLabel(st.fleet)+"叫車電話、指定駕駛編號 "+st.driverNo+" 完成派單。":"<b style='color:#b03a2e'>請填車隊、叫車電話、駕駛編號，確認訊息才會請客人進線車隊指定你。</b>"):"";
 return "<div style='margin:8px 0;padding:10px;background:#f5f1e8;border-radius:10px'><b>司機類型</b>　"+(admin?"<select id='dtypeSel' style='padding:10px'><option value=''"+(t?"":" selected")+">未設定</option><option value='taxi'"+(t==="taxi"?" selected":"")+">小黃</option><option value='multi'"+(t==="multi"?" selected":"")+">多元</option></select> <button class='ghost' onclick='saveType()'>儲存類型</button>":esc(DTYPE[t]||"未設定")+"<span class='muted'>（由管理者設定）</span>")+
+(t==="multi"?"<br><label><input type='checkbox' id='callStepChk'"+(st.callStep===false?"":" checked")+" onchange='saveCallStep(this.checked)'> 確認訊息請客人進線車隊、指定駕駛編號</label>":"")+
 "<br><span class='muted'>客人會看到："+esc(fare)+"</span>"+(call?"<br><span class='muted'>"+(call.startsWith("<b")?call:esc(call))+"</span>":"")+"</div>";}
+async function saveCallStep(on){const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callStep:on})});toast(r.ok?(on?"已開啟進線提醒":"已關閉進線提醒"):"儲存失敗");if(r.ok)load();}
 async function saveType(){const v=document.getElementById("dtypeSel").value;const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({driverType:v})});const j=await r.json().catch(()=>({}));toast(r.ok?"司機類型已儲存":(j.message||"儲存失敗"));if(r.ok)load();}
 function tierBox(j){if(!j.me||j.me.role!=="admin")return "";const t=(j.settings||{}).tier||"Lite";
 return "<h3>會員等級（只有管理者能改）</h3><select id='tierSel' style='padding:10px'>"+TIERS.map(x=>"<option"+(x===t?" selected":"")+">"+x+"</option>").join("")+"</select> <button onclick='saveTier()'>儲存等級</button>"+(j.driver&&j.driver.id==="felix"?migrateBox(j):"");}

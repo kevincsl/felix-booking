@@ -85,12 +85,21 @@ ok(t.includes("（免付費 0800-058-383 限市話撥打）"), "toll-free note f
 ok(t.includes("透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏"), "multi confirm: old warm reminder text");
 ok(t.includes("車資：依國通車隊規定收費") && t.includes("日期時間：" + tw(2, "10:00")), "multi confirm: booking details with fare line");
 ok(msg && msg.messages[0].altText.includes("請進線國通指定駕駛編號 5445"), "multi confirm alt text");
+ok(t.includes('"text":"車牌 TDX-1234","align":"center","color":"#E53935"'), "multi confirm: plate in red");
+// 進線提醒可以關掉
+r = await call("/admin/settings?driver=felix", J("POST", { callStep: false }, { Cookie: fsA })); ok(r.status === 200, "turn off call-the-fleet note");
+r = await call("/d/felix/"); f = FARE(await r.text()); ok(f.call === "" && f.fare === "車資：依國通車隊規定收費", "call note off: form shows fare only");
+r = await book("felix", { ...base, datetime: tw(2, "14:00") }, "Uf1", "2013437791"); j = await r.json(); calls.length = 0;
+await call("/admin/bookings/" + j.id + "/status?driver=felix", J("POST", { status: "confirmed" }, { Cookie: fsA })); await flush();
+t = textOf(pushes().find(m => m.messages[0].type === "flex") || {}); ok(!t.includes("剩最後一步") && t.includes("車資：依國通車隊規定收費"), "call note off: plain confirm with fare");
+r = await call("/admin/settings?driver=felix", J("POST", { callStep: true }, { Cookie: fsA })); r = await call("/d/felix/"); f = FARE(await r.text()); ok(f.call !== "", "call note back on");
 
 // ---- 小黃 ----
 r = await call("/admin/drivers", J("POST", { id: "yellow", brand: "阿明小黃", city: "台中", driverType: "taxi" }, { Cookie: fsA })); ok(r.status === 200, "admin creates a taxi driver");
 ok(JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='yellow'").get().data).driverType === "taxi", "driver type saved");
 await call("/admin/drivers/yellow/line", J("POST", { messagingToken: "LEE-TOKEN", channelSecret: "leesecret0000" }, { Cookie: fsA }));
 await call("/admin/drivers/yellow/status", J("POST", { status: "active" }, { Cookie: fsA }));
+await call("/admin/settings?driver=yellow", J("POST", { plate: "ABC-0001" }, { Cookie: fsA }));
 r = await call("/d/yellow/"); f = FARE(await r.text());
 ok(f.type === "taxi" && f.fare === "車資：依計費表（跳錶）收費" && f.call === "", "taxi form: meter fare, no fleet call");
 r = await book("yellow", { ...base, datetime: tw(3, "10:00") }, "Uy1", "2099999999"); j = await r.json(); ok(r.status === 200, "taxi booking");
@@ -99,6 +108,7 @@ await call("/admin/bookings/" + j.id + "/status?driver=yellow", J("POST", { stat
 t = textOf(pushes().find(m => m.messages[0].type === "flex") || {});
 ok(t.includes("阿明小黃 已確認接單 🚕✨") && !t.includes("剩最後一步") && !t.includes("指定駕駛編號"), "taxi confirm: no fleet call step");
 ok(t.includes("車資：依計費表（跳錶）收費"), "taxi confirm: meter fare line");
+ok(t.includes('"text":"車牌 ABC-0001","align":"center","color":"#E53935"'), "taxi confirm: plate in red too");
 r = await call("/admin/drivers/export?type=taxi", { headers: { Cookie: fsA } }); let csv = await r.text();
 ok(csv.includes("類型") && csv.includes("阿明小黃") && csv.includes("小黃") && !csv.includes("Felix Taxi"), "CSV filtered by type, with type column");
 r = await call("/admin/drivers?type=multi", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.every(d => d.driverType === "multi") && j.drivers.some(d => d.id === "felix"), "filter multi");

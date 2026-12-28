@@ -16,7 +16,7 @@ tpl = (src / "worker.src.js").read_text(encoding="utf-8")
 idx = (src / "index.html").read_text(encoding="utf-8")
 adm = (src / "admin.html").read_text(encoding="utf-8")
 icon = (src / "icon.png").read_bytes()
-menu = (src / "richmenu.png").read_bytes()
+menu = (src / "richmenu.jpg").read_bytes()
 site = (src / "site.html").read_text(encoding="utf-8")
 signup = (src / "signup.html").read_text(encoding="utf-8")
 for ph in ("@@PAGE_B64@@", "@@ADMIN_B64@@", "@@ICON_B64@@", "@@RICHMENU_B64@@", "@@SITE_B64@@", "@@SIGNUP_B64@@"):

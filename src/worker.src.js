@@ -872,11 +872,11 @@ async function setupRichMenu(env, drv) {
             cell(2, { type: "uri", label: "長程接送", uri: links.book + sep + "type=long" }),
             cell(3, { type: "message", label: "人數行李", text: "人數與行李規範" }),
             cell(4, { type: "message", label: "預約派遣與付款方式", text: "預約派遣與付款方式" }),
-            cell(5, { type: "message", label: "Felix 特色", text: "Felix 特色" })] };
+            cell(5, { type: "message", label: "司機特色", text: "司機特色" })] };
   let r = await lineCall(t, "POST", LINE_API + "/richmenu", menu).catch(() => null);
   if (!r || !r.ok) return { ok: false, error: "create_failed", message: "建立圖文選單失敗（token 可能無效）" };
   const { richMenuId } = await r.json();
-  r = await lineCall(t, "POST", LINE_DATA + "/richmenu/" + richMenuId + "/content", Uint8Array.from(atob(RICHMENU_B64), c => c.charCodeAt(0)), "image/png").catch(() => null);
+  r = await lineCall(t, "POST", LINE_DATA + "/richmenu/" + richMenuId + "/content", Uint8Array.from(atob(RICHMENU_B64), c => c.charCodeAt(0)), "image/jpeg").catch(() => null);
   if (!r || !r.ok) { await lineCall(t, "DELETE", LINE_API + "/richmenu/" + richMenuId).catch(() => {}); return { ok: false, error: "upload_failed", message: "上傳選單圖片失敗" }; }
   r = await lineCall(t, "POST", LINE_API + "/user/all/richmenu/" + richMenuId).catch(() => null);
   if (!r || !r.ok) { await lineCall(t, "DELETE", LINE_API + "/richmenu/" + richMenuId).catch(() => {}); return { ok: false, error: "default_failed", message: "設成預設選單失敗" }; }
@@ -1327,7 +1327,7 @@ export default {
       if (siteOn(env, url)) return renderSite(env, url, req.method === "HEAD");
       return new Response(null, { status: 302, headers: { Location: "/d/" + DRIVER_ID + "/" + url.search, "Cache-Control": "no-store" } });
     }
-    if (req.method === "GET" && p === "/site/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
+    if (req.method === "GET" && p === "/site/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/jpeg","Cache-Control":"public,max-age=86400"}});
     if (req.method === "GET" && p === "/robots.txt") return new Response("User-agent: *\nAllow: /$\nDisallow: /admin\nDisallow: /d/\nDisallow: /bookings\nDisallow: /pay/\nDisallow: /signup\n" + (siteHost(env, url) ? "Sitemap: " + url.origin + "/sitemap.xml\n" : ""), { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public,max-age=3600" } });
     if (req.method === "GET" && p === "/sitemap.xml" && siteHost(env, url)) return new Response('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + url.origin + '/</loc></url></urlset>\n', { headers: { "Content-Type": "application/xml; charset=utf-8", "Cache-Control": "public,max-age=3600" } });
     // ---- 線上申請（免費試用）與付款 ----
@@ -1336,8 +1336,8 @@ export default {
     if (p.startsWith("/pay/")) { const r = await handlePay(req, env, url); if (r) return r; }
     if (req.method === "GET" && p === "/admin")
       return new Response(ADMIN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" } });
-    if (p === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/png",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});
-    if (p === "/admin/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/png","Cache-Control":"public,max-age=86400"}});
+    if (p === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/jpeg",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});
+    if (p === "/admin/icon.png") return new Response(Uint8Array.from(atob(ICON_B64),c=>c.charCodeAt(0)),{headers:{"Content-Type":"image/jpeg","Cache-Control":"public,max-age=86400"}});
     if (p === "/admin/sw.js") return new Response("self.addEventListener('fetch',e=>{})",{headers:{"Content-Type":"text/javascript"}});
     const platform = makeStore(env, DRIVER_ID); // 平台層（登入、操作紀錄、帳號對應）
 

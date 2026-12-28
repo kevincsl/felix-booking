@@ -107,7 +107,7 @@ calls.length = 0;
 r = await call("/admin/drivers/lee/richmenu", J("POST", {}, { Cookie: fsA })); j = await r.json();
 const create = calls.find(c => c.url.endsWith("/v2/bot/richmenu") && c.method === "POST"); const menu = create && JSON.parse(create.body);
 ok(r.status === 200 && j.richMenuId === "richmenu-1", "rich menu created");
-ok(menu && menu.areas[0].action.uri === "https://liff.line.me/2099999999-Shared1/lee" && menu.areas[1].action.uri === "https://liff.line.me/2099999999-Shared1/lee?tab=mine", "menu buttons link to shared LIFF (book / mine)");
+ok(menu && menu.size.height === 1686 && menu.areas.length === 6 && menu.areas[0].action.uri === "https://liff.line.me/2099999999-Shared1/lee?type=airport" && menu.areas[5].action.text === "Felix 特色", "menu six-grid links to shared LIFF");
 const up = calls.find(c => c.url.includes("api-data.line.me/v2/bot/richmenu/richmenu-1/content"));
 ok(up && up.type === "image/png" && up.body.length > 1000 && up.body[0] === 0x89, "menu image uploaded as PNG");
 ok(calls.some(c => c.url.endsWith("/v2/bot/user/all/richmenu/richmenu-1") && c.method === "POST"), "set as default rich menu");

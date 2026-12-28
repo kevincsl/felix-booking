@@ -267,13 +267,14 @@ function setupMap(btnId,mapId,inputId){
         try{
           const [r1,r2]=await Promise.allSettled([
             fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${e.latlng.lat}&longitude=${e.latlng.lng}&localityLanguage=zh`).then(r=>r.json()),
-            fetch(`https://photon.komoot.io/reverse?lat=${e.latlng.lat}&lon=${e.latlng.lng}`).then(r=>r.json())
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${e.latlng.lat}&lon=${e.latlng.lng}&accept-language=zh-TW&zoom=18`).then(r=>r.json())
           ]);
           let city="",district="",street="",hn="";
           if(r1.status==="fulfilled"){city=r1.value.city||"";district=r1.value.locality||"";}
-          if(r2.status==="fulfilled"&&r2.value.features&&r2.value.features[0]){
-            const p=r2.value.features[0].properties;
-            street=p.street||p.name||""; hn=p.housenumber?(p.housenumber.endsWith("號")?p.housenumber:p.housenumber+"號"):"";
+          if(r2.status==="fulfilled"&&r2.value.address){
+            const a=r2.value.address;
+            if(a.city)city=a.city; if(a.suburb||a.town||a.district)district=a.suburb||a.town||a.district;
+            street=a.road||""; hn=a.house_number?(a.house_number.endsWith("號")?a.house_number:a.house_number+"號"):"";
           }
           $(inputId).value=[city,district,street,hn].filter(Boolean).join("");
           if(!$(inputId).value)throw 0;

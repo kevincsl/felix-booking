@@ -864,9 +864,15 @@ function menuLinks(drv) {
 async function setupRichMenu(env, drv) {
   const links = menuLinks(drv); if (!links) return { ok: false, error: "no_liff", message: "沒有可用的 LIFF（請設定平台共用 LIFF 或司機自己的 LIFF）" };
   const t = drv.creds.messagingToken;
-  const menu = { size: { width: 2500, height: 843 }, selected: true, name: "預約選單", chatBarText: "預約叫車",
-    areas: [{ bounds: { x: 0, y: 0, width: 1250, height: 843 }, action: { type: "uri", label: "我要預約", uri: links.book } },
-            { bounds: { x: 1250, y: 0, width: 1250, height: 843 }, action: { type: "uri", label: "我的預約", uri: links.mine } }] };
+  const cell = (i, action) => ({ bounds: { x: (i % 3) * 833, y: Math.floor(i / 3) * 843, width: i % 3 === 2 ? 834 : 833, height: 843 }, action });
+  const sep = links.book.includes("?") ? "&" : "?";
+  const menu = { size: { width: 2500, height: 1686 }, selected: true, name: "預約選單", chatBarText: "預約叫車",
+    areas: [cell(0, { type: "uri", label: "機場接送", uri: links.book + sep + "type=airport" }),
+            cell(1, { type: "uri", label: "高鐵接送", uri: links.book + sep + "type=hsr" }),
+            cell(2, { type: "uri", label: "長程接送", uri: links.book + sep + "type=long" }),
+            cell(3, { type: "message", label: "人數行李", text: "人數與行李規範" }),
+            cell(4, { type: "message", label: "預約派遣與付款方式", text: "預約派遣與付款方式" }),
+            cell(5, { type: "message", label: "Felix 特色", text: "Felix 特色" })] };
   let r = await lineCall(t, "POST", LINE_API + "/richmenu", menu).catch(() => null);
   if (!r || !r.ok) return { ok: false, error: "create_failed", message: "建立圖文選單失敗（token 可能無效）" };
   const { richMenuId } = await r.json();

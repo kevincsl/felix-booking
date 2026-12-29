@@ -123,7 +123,8 @@ r = await call("/d/felix/"); html = await r.text(); ok(r.status === 200 && html.
 [res, j] = await G("q=felix"); ok(j.felixFallback === false && j.drivers[0].fallback.length === 0 && j.drivers[0].missing.length > 0, "fallback off: felix shows missing settings");
 // 填好 D1 後關掉舊預設，Felix 用 D1 的值
 await call("/admin/drivers/felix/line", J("POST", { loginChannelId: "2013437791", liffId: "2013437791-xZNCtVXy", messagingToken: "FELIX-D1-TOKEN" }, { Cookie: fsA }));
-await call("/admin/settings?driver=felix", J("POST", { brand: "Felix Taxi", headline: "Felix 多元計程車", carModel: "Corolla Cross 油電車", carColor: "白色", plate: "TEH-5858", driverType: "multi", fleet: "國通", phone1: "0800-058-383", phone2: "04-2375-8383", driverNo: "5445" }, { Cookie: fsA }));
+await call("/admin/settings?driver=felix", J("POST", { brand: "Felix Taxi", headline: "Felix 多元計程車", carModel: "Corolla Cross 油電車", carColor: "白色", plate: "TEH-5858", driverType: "multi", fleet: "國通", phone1: "0800-058-383", phone2: "04-2375-8383", driverNo: "5445",
+  maxPassengers: 4, luggageText: "1-2 4 3 件後廂＋1 件前座\n3 3 後廂\n4 3 後廂", noSmoke: true, noDrug: true, noAlcohol: true, noBetel: true, payments: "現金" }, { Cookie: fsA }));
 r = await call("/d/felix/"); html = await r.text(); ok(html.includes('const LIFF_ID = "2013437791-xZNCtVXy";') && html.includes("<h1>Felix 多元計程車</h1>"), "fallback off + D1 filled: felix works from D1");
 delete env.FELIX_FALLBACK;
 [res, j] = await G("q=felix"); ok(j.drivers[0].fallback.length === 0, "all felix fields in D1 -> nothing left on fallback");

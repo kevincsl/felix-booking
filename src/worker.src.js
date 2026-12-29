@@ -281,7 +281,10 @@ const DRIVER_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 // Felix 的舊設定（D1 裡還沒填時才用），其他司機沒有任何預設值
 const FELIX_FALLBACK = {
   settings: { brand: "Felix Taxi", headline: "Felix 多元計程車", plate: "TEH-5858", carModel: "Corolla Cross 油電車", carColor: "白色",
-    driverType: "multi", fleet: "國通", phone1: "0800-058-383", phone2: "04-2375-8383" }, // 使用者 2026-12-28：Felix 是國通車隊多元；駕駛編號不給預設，沒填就不顯示進線那段
+    driverType: "multi", fleet: "國通", phone1: "0800-058-383", phone2: "04-2375-8383",
+    // 人數行李與司機特色（2026-12-28 小豬交接：Felix 預設 4 人座 1-2人4件/3人3件/4人3件；特色照舊選單「無菸・無毒、無酒味・無檳榔」，付款方式照接力棒已定案）
+    maxPassengers: 4, luggage: [{ from: 1, to: 2, bags: 4, note: "3 件後廂＋1 件前座" }, { from: 3, to: 3, bags: 3, note: "後廂" }, { from: 4, to: 4, bags: 3, note: "後廂" }],
+    noSmoke: true, noDrug: true, noAlcohol: true, noBetel: true, payments: "現金、TWQR、台灣Pay、全支付、街口支付" }, // 使用者 2026-12-28：Felix 是國通車隊多元；駕駛編號不給預設，沒填就不顯示進線那段
   creds: { loginChannelId: CLIENT_ID, liffId: "2013437791-xZNCtVXy" },
 };
 const SECRET_FIELDS = ["loginChannelId", "liffId", "messagingToken", "channelSecret"];
@@ -362,6 +365,7 @@ async function loadDriver(env, driverId) {
     liffId: useShared ? sh.liffId : own.liffId,
     shared: useShared,
     messagingToken: secrets.messagingToken || (isFelix ? (env.LINE_TOKEN || "") : ""),
+    channelSecret: secrets.channelSecret || (isFelix ? (env.LINE_CHANNEL_SECRET || "") : ""),
   };
   return { id: driverId, status, settings, rawSettings: raw, creds, store };
 }
@@ -406,6 +410,8 @@ function getCookie(req, name) {
 const setCookie = (name, val, maxAge, sameSite = "Strict") =>
   `${name}=${encodeURIComponent(val)}; Path=/admin; HttpOnly; Secure; SameSite=${sameSite}; Max-Age=${maxAge}`;
 const lineLoginOn = env => !!(env.ADMIN_LOGIN_CHANNEL_ID && env.ADMIN_LOGIN_CHANNEL_SECRET);
+// 管理者入口網址由 Worker 變數 ADMIN_PATH 決定；沒設時照舊（管理者在 /admin 登入）
+const adminPath = env => { const v = String(env.ADMIN_PATH || "").trim(); return /^\/[A-Za-z0-9_-]{8,64}$/.test(v) && !/^\/admin/i.test(v) ? v : ""; };
 async function roleFor(env, platform, sub) {
   const admins = String(env.ADMIN_LINE_USER_IDS || "").split(",").map(s => s.trim()).filter(Boolean);
   if (admins.includes(sub) || await platform.isAdmin(sub)) return { role: "admin", driverId: "" };
@@ -416,7 +422,10 @@ async function getAuth(req, env) {
   const t = getCookie(req, "fs");
   if (t) {
     const raw = await env.BOOKINGS.get("session:" + await sha256hex(t));
-    if (raw) { const s = JSON.parse(raw); if (s.exp > Date.now()) return s; }
+    if (raw) { const s = JSON.parse(raw); if (s.exp > Date.now()) {
+      // 設了管理者入口後，不是從那裡登入的管理者帳號只有司機視角
+      if (s.role === "admin" && !s.adm && adminPath(env)) return { ...s, role: "driver", driverId: s.driverId || DRIVER_ID };
+      return s; } }
   }
   return null;
 }
@@ -429,11 +438,12 @@ const htmlMsg = (title, body, s = 200, back = "/admin") => new Response(
 async function handleLogin(req, env, url, platform) {
   if (url.pathname === "/admin/whoami") {
     const a = await getAuth(req, env);
-    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? "line" : "", lineLogin: lineLoginOn(env) });
+    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? "line" : "", lineLogin: lineLoginOn(env), contact: contactUrl(env) });
   }
-  if (url.pathname === "/admin/login" && req.method === "GET") {
+  const ap = adminPath(env), viaAdm = !!ap && url.pathname === ap;
+  if ((url.pathname === "/admin/login" || viaAdm) && req.method === "GET") {
     if (!lineLoginOn(env)) return htmlMsg("LINE 登入尚未設定", "<p>請先設定後台專用的 LINE Login 頻道。</p>", 404);
-    const state = randToken(16), nonce = randToken(16);
+    const state = randToken(16) + (viaAdm ? "a" : ""), nonce = randToken(16);
     const q = new URLSearchParams({ response_type: "code", client_id: env.ADMIN_LOGIN_CHANNEL_ID, redirect_uri: url.origin + "/admin/callback", state, scope: "openid profile", nonce });
     return new Response(null, { status: 302, headers: { Location: "https://access.line.me/oauth2/v2.1/authorize?" + q, "Set-Cookie": setCookie("fl", state + "." + nonce, 600, "Lax"), "Cache-Control": "no-store" } });
   }
@@ -454,13 +464,16 @@ async function handleLogin(req, env, url, platform) {
     });
     const vj = vr.ok ? await vr.json() : {};
     if (!vj.sub) return htmlMsg("登入失敗", "<p>登入資料驗證失敗，請重新登入。</p>", 400);
-    const r = await roleFor(env, platform, vj.sub);
+    let r = await roleFor(env, platform, vj.sub);
+    const adm = !!ap && state.endsWith("a");
+    // 管理者帳號從 /admin 登入：只進司機視角（自己綁的司機，沒有就是 Felix）
+    if (r && r.role === "admin" && ap && !adm) r = { role: "driver", driverId: (await platform.driverOf(vj.sub)) || DRIVER_ID };
     if (!r) {
       await audit(platform, { action: "login_denied", actor: vj.sub });
-      return htmlMsg("此 LINE 帳號沒有後台權限", `<p>請把下面這串代碼交給管理者開通：</p><p><code style="font-size:18px">${escHtml(vj.sub)}</code></p>`, 403);
+      return htmlMsg("此 LINE 帳號沒有後台權限", `<p>請把下面這串代碼傳給客服開通：</p><p><code style="font-size:18px">${escHtml(vj.sub)}</code></p>`, 403);
     }
     const token = randToken(32);
-    const sess = { sub: vj.sub, name: String(vj.name || "").slice(0, 50), role: r.role, driverId: r.driverId, exp: Date.now() + SESSION_TTL * 1000 };
+    const sess = { sub: vj.sub, name: String(vj.name || "").slice(0, 50), role: r.role, driverId: r.driverId, ...(r.role === "admin" && adm ? { adm: true } : {}), exp: Date.now() + SESSION_TTL * 1000 };
     await env.BOOKINGS.put("session:" + await sha256hex(token), JSON.stringify(sess), { expirationTtl: SESSION_TTL });
     await audit(platform, { action: "login", actor: vj.sub, role: r.role, driverId: r.driverId });
     const h = new Headers({ Location: "/admin", "Cache-Control": "no-store" });
@@ -488,6 +501,105 @@ const callStepOn = st => st.driverType === "multi" && st.callStep !== false && !
 // 客人表單用：車資說明＋多元的派單提醒
 const fareView = st => ({ type: st.driverType || "", fare: fareLine(st),
   call: callStepOn(st) ? "司機確認接單後，會請你撥打" + fleetLabel(st.fleet) + "叫車電話、指定駕駛編號，完成正式派單。" : "" });
+
+// ---------- 人數行李、司機特色（每位司機自己設定；2026-12-28 小豬交接） ----------
+// 沒設定的司機沿用原本表單上的規範（4 人座），行為跟以前一樣
+const DEFAULT_LUGGAGE = { maxPassengers: 4, luggage: [{ from: 1, to: 2, bags: 4, note: "3 件後廂＋1 件前座" }, { from: 3, to: 3, bags: 3, note: "後廂" }, { from: 4, to: 4, bags: 3, note: "後廂" }],
+  luggageNote: "21–29 吋行李箱計 1 件；貼身小包 30cm 內免計；21 吋以下隨身包袋 2 件計 1 件；高爾夫球袋計 1 件；折疊輪椅計 2 件；單車拆輪組計 3 件。輪椅請折疊，特殊行李請先留言詢問。" };
+const FEATURE_FLAGS = { noSmoke: "無菸", noDrug: "無毒", noAlcohol: "無酒味", noBetel: "無檳榔" };
+const MAX_PASSENGERS = 9, MAX_BAGS = 20;
+function luggageOf(st) {
+  const m = Number(st.maxPassengers);
+  const max = Number.isInteger(m) && m >= 1 && m <= MAX_PASSENGERS ? m : DEFAULT_LUGGAGE.maxPassengers;
+  const src = Array.isArray(st.luggage) && st.luggage.length ? st.luggage : DEFAULT_LUGGAGE.luggage;
+  const rows = src.filter(r => r && r.from >= 1 && r.from <= max).map(r => ({ from: r.from, to: Math.min(r.to, max), bags: r.bags, note: String(r.note || "") }));
+  return { max, rows, note: st.luggageNote != null ? String(st.luggageNote) : DEFAULT_LUGGAGE.luggageNote, car: [st.carColor, st.carModel].filter(Boolean).join(" ") };
+}
+const bagsFor = (lg, people) => { const r = lg.rows.find(r => people >= r.from && people <= r.to); return r ? r.bags : -1; };
+const peopleLabel = r => r.from === r.to ? r.from + " 人" : r.from + "–" + r.to + " 人";
+// 司機後台填的行李規範：一行一組「人數 件數 說明」，例：1-2 4 3 件後廂＋1 件前座
+function parseLuggage(text, max) {
+  const rows = [];
+  for (const line of String(text || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean)) {
+    const m = line.match(/^(\d{1,2})\s*(?:[-–~～到至]\s*(\d{1,2}))?\s*人?\s+(\d{1,2})\s*件?\s*(.*)$/);
+    if (!m) return { error: "看不懂這一行：「" + line.slice(0, 30) + "」，格式是「人數 件數 說明」，例：1-2 4 3 件後廂＋1 件前座" };
+    const from = Number(m[1]), to = Number(m[2] || m[1]), bags = Number(m[3]);
+    if (from < 1 || to < from || to > MAX_PASSENGERS || bags > MAX_BAGS) return { error: "這一行的數字不合理：「" + line.slice(0, 30) + "」" };
+    rows.push({ from, to, bags, note: m[4].replace(/^[（(]|[）)]$/g, "").trim().slice(0, 40) });
+  }
+  if (!rows.length) return { error: "行李規範至少要填一組" };
+  rows.sort((a, b) => a.from - b.from);
+  for (let n = 1; n <= max; n++) { const hit = rows.filter(r => n >= r.from && n <= r.to).length;
+    if (hit === 0) return { error: "行李規範沒有涵蓋 " + n + " 人，要涵蓋 1 到 " + max + " 人" };
+    if (hit > 1) return { error: n + " 人出現在兩組規範裡，請合併成一組" }; }
+  return { rows: rows.filter(r => r.from <= max) };
+}
+const luggageText = rows => rows.map(r => (r.from === r.to ? r.from : r.from + "-" + r.to) + " " + r.bags + (r.note ? " " + r.note : "")).join("\n");
+// 客人表單用
+const luggageView = st => { const lg = luggageOf(st); return { max: lg.max, rows: lg.rows, note: lg.note, maxBags: Math.max(0, ...lg.rows.map(r => r.bags)) }; };
+function featureLines(st) {
+  const flags = Object.keys(FEATURE_FLAGS).filter(k => st[k] === true).map(k => FEATURE_FLAGS[k]);
+  const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
+  const out = [];
+  if (flags.length) out.push("✅ " + flags.join("・"));
+  if (car) out.push("🚗 車輛：" + car + (st.plate ? "（車牌 " + st.plate + "）" : ""));
+  if (st.driverType === "taxi") out.push("🚕 小黃計程車，依計費表（跳錶）收費");
+  else if (st.driverType === "multi") out.push("🚕 多元計程車，" + fleetLabel(st.fleet));
+  if (String(st.disinfect || "").trim()) out.push("🧼 消毒：" + String(st.disinfect).trim());
+  if (String(st.payments || "").trim()) out.push("💳 付款方式：" + String(st.payments).trim());
+  if (String(st.featureNote || "").trim()) out.push("💬 " + String(st.featureNote).trim());
+  return out;
+}
+function bookButton(drv) { const links = menuLinks(drv); return links ? [{ type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: "我要預約", uri: links.book } }] : []; }
+function luggageCard(drv) {
+  const st = drv.settings, lg = luggageOf(st), brand = st.brand || "司機";
+  const contents = [
+    { type: "text", text: "🧳 人數與行李規範", weight: "bold", size: "lg", wrap: true },
+    { type: "text", text: (lg.car ? lg.car + "，" : "") + "最多 " + lg.max + " 位乘客", size: "sm", color: "#555555", wrap: true },
+    { type: "box", layout: "vertical", spacing: "sm", backgroundColor: "#FFF8E6", cornerRadius: "12px", paddingAll: "12px", contents:
+      lg.rows.map(r => ({ type: "box", layout: "baseline", spacing: "md", contents: [
+        { type: "text", text: peopleLabel(r), weight: "bold", flex: 2 },
+        { type: "text", text: r.bags + " 件" + (r.note ? "（" + r.note + "）" : ""), flex: 5, wrap: true }] })) },
+    ...(lg.note ? [{ type: "text", text: lg.note, size: "sm", color: "#777777", wrap: true }] : []),
+  ];
+  return { type: "flex", altText: brand + " 人數與行李規範", contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents },
+    ...(bookButton(drv).length ? { footer: { type: "box", layout: "vertical", contents: bookButton(drv) } } : {}) } };
+}
+function featuresCard(drv) {
+  const st = drv.settings, brand = st.brand || "司機", lines = featureLines(st);
+  const contents = [
+    { type: "text", text: "✨ " + brand + " 司機特色", weight: "bold", size: "lg", wrap: true },
+    ...(lines.length ? lines.map(t => ({ type: "text", text: t, wrap: true })) : [{ type: "text", text: "司機還沒填寫特色，歡迎直接留言詢問。", wrap: true, color: "#777777" }]),
+  ];
+  return { type: "flex", altText: brand + " 司機特色", contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents },
+    ...(bookButton(drv).length ? { footer: { type: "box", layout: "vertical", contents: bookButton(drv) } } : {}) } };
+}
+// 圖文選單送出的文字（setupRichMenu）與客人自己打的關鍵字都會觸發
+const KEYWORDS = [[["人數與行李規範", "人數行李", "行李規範"], luggageCard], [["司機特色"], featuresCard]];
+async function lineSigOk(secret, body, sig) {
+  if (!secret || !sig) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+  return await safeEqual(btoa(String.fromCharCode(...mac)), sig);
+}
+// LINE webhook：/line/webhook/<司機代號>，用該司機的 Channel secret 驗簽，只回上面兩個關鍵字
+async function handleWebhook(req, env, driverId) {
+  const drv = await loadDriver(env, driverId);
+  if (!drv) return new Response("not found", { status: 404 });
+  const body = await req.text();
+  if (!(await lineSigOk(drv.creds.channelSecret, body, req.headers.get("x-line-signature") || ""))) return new Response("bad signature", { status: 401 });
+  let events = []; try { events = JSON.parse(body).events || []; } catch (_) { return new Response("bad body", { status: 400 }); }
+  if (drv.status !== "active" || !drv.creds.messagingToken) return new Response("ok");
+  for (const ev of events.slice(0, 5)) {
+    if (ev.type !== "message" || !ev.message || ev.message.type !== "text" || !ev.replyToken) continue;
+    const text = String(ev.message.text || "").trim().replace(/\s+/g, "");
+    const hit = KEYWORDS.find(([words]) => words.includes(text));
+    if (!hit) continue;
+    await fetch(LINE_API + "/message/reply", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + drv.creds.messagingToken },
+      body: JSON.stringify({ replyToken: ev.replyToken, messages: [hit[1](drv)] }) }).catch(() => {});
+  }
+  return new Response("ok");
+}
 
 // ---------- LINE 推播（用該司機自己的 Messaging API token） ----------
 const CONFIRM_NOTE = brand => "本趟為預約載客，由 " + brand + " 合格計程車駕駛為您服務，車輛依規定投保相關保險 🛡️";
@@ -658,6 +770,7 @@ function renderForm(drv) {
     .replace('const LIFF_ID = "__LIFF_ID__";', "const LIFF_ID = " + JSON.stringify(liff) + ";")
     .replace("__PLACES__", JSON.stringify(placeView(driverPlaces(drv.rawSettings || drv.settings))).replace(/</g, "\\u003c"))
     .replace("__FARE__", JSON.stringify(fareView(drv.settings)).replace(/</g, "\\u003c"))
+    .replace("__LUGGAGE__", JSON.stringify(luggageView(drv.settings)).replace(/</g, "\\u003c"))
     .split("__BRAND__").join(escHtml(brand))
     .split("__HEADLINE__").join(escHtml(headline));
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
@@ -716,8 +829,11 @@ async function handleCustomer(req, env, ctx, drv, sub) {
     const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     const rec = { id, userId: user.userId, name: user.name, status: "pending", createdAt: new Date().toISOString(),
       type, dir, datetime, address, addressLabel, dest: str(b.dest, 200), pin, pinDest,
-      people: Math.min(4, Math.max(0, Math.floor(Number(b.people)) || 0)), bags: Math.min(4, Math.max(0, Math.floor(Number(b.bags)) || 0)),
+      people: Math.min(MAX_PASSENGERS, Math.max(0, Math.floor(Number(b.people)) || 0)), bags: Math.min(MAX_BAGS, Math.max(0, Math.floor(Number(b.bags)) || 0)),
       phone, ...extra };
+    { const lg = luggageOf(drv.settings); // 人數行李照司機自己的設定
+      if (rec.people > lg.max) return json({ error: "too_many_people", message: "這台車最多 " + lg.max + " 位乘客 🙏 請改人數或留言詢問。" }, 400);
+      if (rec.people && rec.bags > bagsFor(lg, rec.people)) return json({ error: "too_many_bags", message: rec.people + " 人最多 " + bagsFor(lg, rec.people) + " 件行李 🙏 請減少行李或留言詢問。" }, 400); }
     const c = await store.bookingContext(user.userId, datetime);
     for (const o of c.active) {
       const clash = o.datetime <= rec.datetime ? conflictBetween(o, rec, cfg) : conflictBetween(rec, o, cfg);
@@ -860,6 +976,16 @@ function menuLinks(drv) {
   if (!drv.creds.liffId) return null;
   const base = "https://liff.line.me/" + drv.creds.liffId + (drv.creds.shared ? "/" + drv.id : "");
   return { book: base, mine: base + "?tab=mine" };
+}
+async function setupWebhook(drv, origin) {
+  const t = drv.creds.messagingToken, want = origin + "/line/webhook/" + drv.id;
+  if (!drv.creds.channelSecret) return { ok: false, error: "no_secret", message: "沒有 Channel secret，自動回覆不能驗證來源，先不設定" };
+  const cur = await lineCall(t, "GET", LINE_API + "/channel/webhook/endpoint").catch(() => null);
+  const cj = cur && cur.ok ? await cur.json().catch(() => ({})) : {};
+  if (cj.endpoint && cj.endpoint !== want) return { ok: false, error: "other_webhook", message: "這個官方帳號已經接了別的 webhook，沒有覆蓋" };
+  if (cj.endpoint !== want) { const r = await lineCall(t, "PUT", LINE_API + "/channel/webhook/endpoint", { endpoint: want }).catch(() => null);
+    if (!r || !r.ok) return { ok: false, error: "set_failed", message: "設定 webhook 網址失敗" }; }
+  return { ok: true, endpoint: want, active: !!cj.active };
 }
 async function setupRichMenu(env, drv) {
   const links = menuLinks(drv); if (!links) return { ok: false, error: "no_liff", message: "沒有可用的 LIFF（請設定平台共用 LIFF 或司機自己的 LIFF）" };
@@ -1013,6 +1139,7 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
     const drv = await loadDriver(env, id);
     if (!drv || !drv.creds.messagingToken) return ajson({ error: "no_token", message: "還沒填這位司機的 Messaging API token" }, 400);
     const r = m[2] === "oa-check" ? await oaCheck(env, drv) : await setupRichMenu(env, drv);
+    if (m[2] === "richmenu" && r.ok) r.webhook = await setupWebhook(drv, url.origin); // 人數行李、司機特色的自動回覆
     await audit(platform, { action: m[2] === "oa-check" ? "driver_oa_check" : "driver_richmenu", actor: auth.sub, driverId: id, ok: !!r.ok });
     return ajson(r, r.ok ? 200 : 400);
   }
@@ -1084,7 +1211,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const body = await req.json().catch(() => ({}));
     const tier = tierOf(settings);
     if (body.reset) { // 重製只清車與時段設定；等級和營業範圍（牌照縣市、站點）保留
-      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo", "callStep"]) if (settings[f] !== undefined) keep[f] = settings[f];
+      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo", "callStep", "maxPassengers", "luggage", "luggageNote", "noSmoke", "noDrug", "noAlcohol", "noBetel", "disinfect", "payments", "featureNote"]) if (settings[f] !== undefined) keep[f] = settings[f];
       await store.putSettings(keep); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
     const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
     const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
@@ -1093,6 +1220,16 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const RANGE = { speed:[10,80], buffer:[0,60], travelSpeed:[10,80], travelBuffer:[0,60], travelDefault:[0,120], airportMin:[10,240], hsrMin:[10,240], longMin:[10,480], days:[1,30] };
     for (const [f,[lo,hi]] of Object.entries(RANGE)) if (f in body) next[f] = num(body[f], DEFAULTS[f], lo, hi);
     for (const f of ["start","end"]) if (f in body) next[f] = /^([01]\d|2[0-3]):[0-5]\d$/.test(body[f]) ? body[f] : DEFAULTS[f];
+    // 人數行李、司機特色
+    if ("maxPassengers" in body || "luggageText" in body) {
+      const max = "maxPassengers" in body ? Math.floor(Number(body.maxPassengers)) : luggageOf(next).max;
+      if (!(max >= 1 && max <= MAX_PASSENGERS)) return ajson({ error: "bad_input", message: "最多乘客數要在 1 到 " + MAX_PASSENGERS + " 人之間" }, 400);
+      const lg = parseLuggage("luggageText" in body ? body.luggageText : luggageText(luggageOf(next).rows), max);
+      if (lg.error) return ajson({ error: "bad_luggage", message: lg.error }, 400);
+      next.maxPassengers = max; next.luggage = lg.rows; }
+    if ("luggageNote" in body) next.luggageNote = clean(body.luggageNote, 300);
+    for (const f of Object.keys(FEATURE_FLAGS)) if (f in body) next[f] = body[f] === true;
+    for (const [f, n] of [["disinfect", 50], ["payments", 100], ["featureNote", 200]]) if (f in body) next[f] = clean(body[f], n);
     if ("callStep" in body) next.callStep = body.callStep !== false; // 多元進線提醒開關，司機自己可改
     if ("driverType" in body) { if (!asAdmin) return ajson({ error: "forbidden", message: "司機類型只有管理者能改" }, 403);
       if (body.driverType !== "" && !normType(body.driverType)) return ajson({ error: "bad_input", message: "司機類型只能是小黃或多元" }, 400); next.driverType = normType(body.driverType); }
@@ -1334,6 +1471,8 @@ export default {
     if (req.method === "GET" && (p === "/signup" || p === "/signup/")) return signupMode(env) === "off" || !siteHost(env, url) ? htmlMsg("線上申請還沒開放", '<p>請回到 <a href="/">首頁</a> 看開通方式。</p>', 404, "") : renderSignup(env);
     if (req.method === "POST" && p === "/signup/apply") return signupApply(req, env, url);
     if (p.startsWith("/pay/")) { const r = await handlePay(req, env, url); if (r) return r; }
+    if (req.method === "POST" && /^\/line\/webhook\/[a-z0-9][a-z0-9-]{1,31}$/.test(p)) return handleWebhook(req, env, p.split("/")[3]);
+    if (req.method === "GET" && adminPath(env) && p === adminPath(env)) return handleLogin(req, env, url, makeStore(env, DRIVER_ID));
     if (req.method === "GET" && p === "/admin")
       return new Response(ADMIN_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin" } });
     if (p === "/admin/manifest.json") return new Response(JSON.stringify({name:"計程車熟客預約系統",short_name:"熟客預約",start_url:"/admin",scope:"/admin",display:"standalone",background_color:"#fdf8ee",theme_color:"#8a6d3b",icons:[{src:"/admin/icon.png",sizes:"512x512",type:"image/jpeg",purpose:"any maskable"}]}),{headers:{"Content-Type":"application/manifest+json"}});

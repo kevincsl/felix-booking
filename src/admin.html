@@ -14,7 +14,8 @@ button.ghost{background:#f1e8d5;color:#6b5220}button.green{background:#06c755}
 .stat b{font-size:26px;display:block;color:#6b5220}
 </style></head><body>
 <div style="display:flex;justify-content:space-between;align-items:center"><h1>🚕 計程車熟客預約系統</h1><button id="gear" onclick="toggleSettings()" style="font-size:24px;background:none;margin:0;padding:6px" title="司機設定">⚙️</button></div><div id="settingsPanel" style="display:none"></div><div class="sub">訂單・熟客・排程衝突，一頁看完</div>
-<div id="meBar" class="muted" style="display:none;margin:6px 0"></div><div id="login" class="card"><button class="green" id="lineBtn" onclick="location.href='/admin/login'" style="display:none">用 LINE 登入</button><div id="loginMsg" class="muted"></div></div><div id="out"></div>
+<div id="meBar" class="muted" style="display:none;margin:6px 0"></div><div id="login" class="card"><h2 style="margin-top:0">司機後台</h2><p>用你開通時綁定的 LINE 帳號登入，就能確認預約、管理熟客，也能調整車輛、人數行李和司機特色。</p><button class="green" id="lineBtn" onclick="location.href='/admin/login'" style="display:none">用 LINE 登入</button><div id="loginMsg" class="muted"></div>
+<div style="margin-top:18px;padding-top:14px;border-top:1px solid #efe3cb"><b>還沒開通，或登入後看到「沒有後台權限」？</b><p class="muted" style="margin:6px 0">把畫面上那串 U 開頭的代碼傳給客服，我們會幫你開通。還沒申請的話，可以先申請免費試用。</p><a id="contactLink" href="#" target="_blank" rel="noopener" style="display:none;margin-right:16px">用 LINE 聯絡客服</a><a href="/signup" style="margin-right:16px">申請免費試用</a><a href="/">回首頁</a></div></div><div id="out"></div>
 <script>if("serviceWorker"in navigator)navigator.serviceWorker.register("/admin/sw.js");
 const ST={pending:"待確認",confirmed:"已確認",completed:"已完成",cancelled:"已取消",noshow:"No-Show"};
 async function setStatus(id,status){
@@ -68,7 +69,7 @@ const r=await fetch("/admin/data"+DQ());if(r.status===401){showLogin("請先登�
 const j=await r.json();window.__settings=j.settings||{};window.__me=j.me;window.__places=j.places||{};renderMe(j.me,j.driver);document.getElementById("gear").style.display="";document.getElementById("login").style.display="none";
 window.__bookings=j.bookings;const upcoming=j.bookings.filter(b=>b.status==="pending"||b.status==="confirmed").sort((a,b)=>a.datetime<b.datetime?-1:1);
 const warns=conflicts(upcoming);
-window.__settings=j.settings||{};document.getElementById("settingsPanel").innerHTML="<div class='card'><h2 style='margin-top:0'>司機設定</h2>"+(j.driver?"<div class='muted'>客人預約網址："+esc(j.driver.formUrl)+"</div>":"")+["brand|品牌名稱","headline|表單標題（空白則同品牌）","carColor|車色（例：白色）","carModel|車型（例：Corolla Cross 油電車）","fleet|車隊（多元司機必填，例：國通）","phone1|叫車電話1（免付費，多元必填）","phone2|叫車電話2（手機撥打）","driverNo|駕駛編號（多元必填，客人進線指定用）","plate|車牌號","speed|平均車速 km/h（預設35）","days|開放預約天數（預設7）","start|每日開始時間（預設05:30）","end|每日結束時間（預設21:00）"].map(x=>{const p=x.split("|");return "<label>"+p[1]+"<br><input id='set-"+p[0]+"' value='"+esc((j.settings||{})[p[0]]||"")+"' style='width:100%'></label><br>";}).join("")+typeBox(j)+"<button onclick='saveSettings()'>儲存設定</button><button class='ghost' onclick='resetSettings()'>重製回預設值</button>"+areaBox(j)+tierBox(j)+"</div>";
+window.__settings=j.settings||{};document.getElementById("settingsPanel").innerHTML="<div class='card'><h2 style='margin-top:0'>司機設定</h2>"+(j.driver?"<div class='muted'>客人預約網址："+esc(j.driver.formUrl)+"</div>":"")+["brand|品牌名稱","headline|表單標題（空白則同品牌）","carColor|車色（例：白色）","carModel|車型（例：Corolla Cross 油電車）","fleet|車隊（多元司機必填，例：國通）","phone1|叫車電話1（免付費，多元必填）","phone2|叫車電話2（手機撥打）","driverNo|駕駛編號（多元必填，客人進線指定用）","plate|車牌號","speed|平均車速 km/h（預設35）","days|開放預約天數（預設7）","start|每日開始時間（預設05:30）","end|每日結束時間（預設21:00）"].map(x=>{const p=x.split("|");return "<label>"+p[1]+"<br><input id='set-"+p[0]+"' value='"+esc((j.settings||{})[p[0]]||"")+"' style='width:100%'></label><br>";}).join("")+typeBox(j)+luggageBox(j)+featureBox(j)+"<button onclick='saveSettings()'>儲存設定</button><button class='ghost' onclick='resetSettings()'>重製回預設值</button>"+areaBox(j)+tierBox(j)+"</div>";
 const pend=upcoming.filter(b=>b.status==="pending"),conf=upcoming.filter(b=>b.status==="confirmed");
 window.__customers=j.customers;window.__custCard=c=>'<div class="card"'+(c.blacklisted?' style="background:#fdecea;border:2px solid #e53935"':'')+'><b>'+esc(c.callName||c.name||"未命名")+'</b>'+(c.callName&&c.name?'（LINE：'+esc(c.name)+'）':'')+(c.blacklisted?' <b style="color:#e53935">🚫 黑名單</b>':'')+(c.frozenUntil?' <b style="color:#1976d2">❄️ 凍結至 '+c.frozenUntil.slice(0,10)+'</b>':'')+'　預約 '+c.count+' 次'+(c.cancelled?'（取消 '+c.cancelled+'）':'')+(c.noShow?'　<b style="color:#e53935">No-Show '+c.noShow+' 次</b>':'')+'　取消計數 '+(c.cancelStreak||0)+'/3'+'<br>電話：'+esc(c.phone||"-")+'<br><span class="muted">最近預約：'+esc(c.last)+'</span><br><input id="cn-'+c.userId+'" placeholder="怎麼稱呼（例：王大哥）" value="'+esc(c.callName||'')+'" style="width:45%"> <input id="nt-'+c.userId+'" placeholder="備註（例：常去機場）" value="'+esc(c.note||'')+'" style="width:45%"><button onclick="saveCust(\''+c.userId+'\')">儲存稱呼/備註</button><button class="ghost" onclick="custAction(\''+c.userId+'\',{noShowDelta:1})">記一次 No-Show</button>'+(c.noShow?'<button class="ghost" onclick="custAction(\''+c.userId+'\',{noShowDelta:-1})">No-Show -1</button>':'')+(c.frozenUntil?'<button onclick="custAction(\''+c.userId+'\',{frozenDays:0,resetCancelStreak:true})">解除凍結</button>':'<button class="ghost" onclick="custAction(\''+c.userId+'\',{frozenDays:14})">❄️ 凍結14天</button>')+(c.blacklisted?'<button onclick="custAction(\''+c.userId+'\',{blacklisted:false})">解除黑名單</button>':'<button style="background:#e53935" onclick="askThen(\'加入黑名單後，此客人將無法再預約。確定？\',()=>custAction(\''+c.userId+'\',{blacklisted:true}))">🚫 加入黑名單</button>')+'</div>';
 const warnHtml=warns.length?'<div class="card" style="background:#fdecea;border:2px solid #e53935"><b>⚠️ 排程衝突提醒</b><br>'+warns.join("<br>")+'</div>':"";
@@ -255,9 +256,10 @@ async function saveProfile(id){const body={};["contact","phone","city","expiresO
 if(await api("/admin/drivers/"+id+"/profile",body)){toast("聯絡資料已儲存");showDashboard(true);}}
 async function oaCheck(id){const r=await fetch("/admin/drivers/"+id+"/oa-check",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json().catch(()=>({}));
 if(!r.ok){toast(j.message||j.error||"驗證失敗");return;}toast("token 有效："+(j.name||"")+(j.basicId?"（"+j.basicId+"）":""));showDashboard(true);}
-async function setupMenu(id){if(!await ask("這會把這位司機官方帳號的預設圖文選單換成「我要預約／我的預約」。司機在官方帳號後台自己做的選單會被蓋過。確定？"))return;
+async function setupMenu(id){if(!await ask("這會把這位司機官方帳號的預設圖文選單換成六格預約選單，並設定「人數行李」「司機特色」的自動回覆。司機在官方帳號後台自己做的選單會被蓋過。確定？"))return;
 const r=await fetch("/admin/drivers/"+id+"/richmenu",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});const j=await r.json().catch(()=>({}));
-if(!r.ok){toast(j.message||j.error||"設定失敗");return;}toast("預約圖文選單已設定");showDashboard(true);}
+if(!r.ok){toast(j.message||j.error||"設定失敗");return;}
+const w=j.webhook||{};toast("預約圖文選單已設定"+(w.ok?"；自動回覆網址已設好"+(w.active?"":"，請到官方帳號後台打開「使用 Webhook」"):"；自動回覆沒設："+(w.message||"")));showDashboard(true);}
 async function signupCreate(id){const v=document.getElementById("sg-"+id).value.trim().toLowerCase();if(!v){toast("請填司機代號");return;}
 const r=await fetch("/admin/signups/"+id+"/create",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({driverId:v})});const j=await r.json().catch(()=>({}));
 if(!r.ok){toast(j.message||j.error||"建立失敗");return;}toast("已建立 "+j.id+"，試用到 "+j.expiresOn);showDashboard(true);}
@@ -308,6 +310,27 @@ const call=t==="multi"&&st.callStep===false?"已關閉進線提醒，確認訊�
 return "<div style='margin:8px 0;padding:10px;background:#f5f1e8;border-radius:10px'><b>司機類型</b>　"+(admin?"<select id='dtypeSel' style='padding:10px'><option value=''"+(t?"":" selected")+">未設定</option><option value='taxi'"+(t==="taxi"?" selected":"")+">小黃</option><option value='multi'"+(t==="multi"?" selected":"")+">多元</option></select> <button class='ghost' onclick='saveType()'>儲存類型</button>":esc(DTYPE[t]||"未設定")+"<span class='muted'>（由管理者設定）</span>")+
 (t==="multi"?"<br><label><input type='checkbox' id='callStepChk'"+(st.callStep===false?"":" checked")+" onchange='saveCallStep(this.checked)'> 確認訊息請客人進線車隊、指定駕駛編號</label>":"")+
 "<br><span class='muted'>客人會看到："+esc(fare)+"</span>"+(call?"<br><span class='muted'>"+(call.startsWith("<b")?call:esc(call))+"</span>":"")+"</div>";}
+// 人數行李：客人表單、預約檢查、「人數行李」自動回覆都照這裡
+function lugRows(st){const r=Array.isArray(st.luggage)&&st.luggage.length?st.luggage:[{from:1,to:2,bags:4,note:"3 件後廂＋1 件前座"},{from:3,to:3,bags:3,note:"後廂"},{from:4,to:4,bags:3,note:"後廂"}];
+return r.map(x=>(x.from===x.to?x.from:x.from+"-"+x.to)+" "+x.bags+(x.note?" "+x.note:"")).join("\n");}
+function luggageBox(j){const st=j.settings||{};
+return "<h3>人數與行李規範</h3><div class='muted'>客人預約時照這裡檢查人數和行李件數，客人按選單「人數行李」或打「人數與行李規範」也會收到這張表。</div>"+
+"<label>最多乘客數<br><input id='lg-max' type='number' min='1' max='9' value='"+esc(st.maxPassengers||4)+"' style='width:120px'></label><br>"+
+"<label>行李件數（一行一組：人數 件數 說明）<br><textarea id='lg-rows' rows='4' style='width:100%;font-size:16px'>"+esc(lugRows(st))+"</textarea></label>"+
+"<div class='muted'>例：「1-2 4 3 件後廂＋1 件前座」代表 1 到 2 人最多 4 件。要涵蓋 1 人到最多乘客數。</div>"+
+"<label>行李備註（選填）<br><textarea id='lg-note' rows='3' style='width:100%;font-size:16px'>"+esc(st.luggageNote!=null?st.luggageNote:"21–29 吋行李箱計 1 件；貼身小包 30cm 內免計；21 吋以下隨身包袋 2 件計 1 件；高爾夫球袋計 1 件；折疊輪椅計 2 件；單車拆輪組計 3 件。輪椅請折疊，特殊行李請先留言詢問。")+"</textarea></label>"+
+"<button onclick='saveLuggage()'>儲存人數行李</button>";}
+async function saveLuggage(){const body={maxPassengers:Number(document.getElementById("lg-max").value),luggageText:document.getElementById("lg-rows").value,luggageNote:document.getElementById("lg-note").value};
+const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));toast(r.ok?"人數行李已儲存":(j.message||"儲存失敗"));if(r.ok)load();}
+// 司機特色：客人按選單「司機特色」或打「司機特色」收到的卡片
+const FEAT={noSmoke:"無菸",noDrug:"無毒",noAlcohol:"無酒味",noBetel:"無檳榔"};
+function featureBox(j){const st=j.settings||{};
+return "<h3>司機特色</h3><div class='muted'>客人按選單「司機特色」或打「司機特色」會收到這些內容，車色車型和車牌照上面的設定。</div>"+
+Object.keys(FEAT).map(k=>"<label style='display:inline-block;margin:6px 14px 6px 0'><input type='checkbox' id='ft-"+k+"'"+(st[k]===true?" checked":"")+"> "+FEAT[k]+"</label>").join("")+
+[["disinfect","消毒頻率（例：每趟消毒）",50],["payments","付款方式（例：現金、街口支付）",100],["featureNote","其他特色（選填）",200]].map(f=>"<label>"+f[1]+"<br><input id='ft-"+f[0]+"' maxlength='"+f[2]+"' value='"+esc(st[f[0]]||"")+"' style='width:100%'></label><br>").join("")+
+"<button onclick='saveFeatures()'>儲存司機特色</button>";}
+async function saveFeatures(){const body={};Object.keys(FEAT).forEach(k=>body[k]=document.getElementById("ft-"+k).checked);["disinfect","payments","featureNote"].forEach(k=>body[k]=document.getElementById("ft-"+k).value.trim());
+const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));toast(r.ok?"司機特色已儲存":(j.message||"儲存失敗"));if(r.ok)load();}
 async function saveCallStep(on){const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({callStep:on})});toast(r.ok?(on?"已開啟進線提醒":"已關閉進線提醒"):"儲存失敗");if(r.ok)load();}
 async function saveType(){const v=document.getElementById("dtypeSel").value;const r=await fetch("/admin/settings"+DQ(),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({driverType:v})});const j=await r.json().catch(()=>({}));toast(r.ok?"司機類型已儲存":(j.message||"儲存失敗"));if(r.ok)load();}
 function tierBox(j){if(!j.me||j.me.role!=="admin")return "";const t=(j.settings||{}).tier||"Lite";
@@ -331,6 +354,7 @@ toast(r.ok?"等級已更新":"更新失敗");if(r.ok)load();}
 localStorage.removeItem("ak");localStorage.removeItem("bioCred");sessionStorage.removeItem("ak");
 (async()=>{let w={};try{const r=await fetch("/admin/whoami");if(r.ok)w=await r.json();}catch(_){}
 document.getElementById("lineBtn").style.display=w.lineLogin?"":"none";
+if(w.contact&&/^https:\/\//.test(w.contact)){const c=document.getElementById("contactLink");c.href=w.contact;c.style.display="";}
 if(!w.lineLogin)document.getElementById("loginMsg").textContent="後台登入尚未設定";
 if(w.loggedIn&&w.role==="admin"){window.__me={role:"admin",name:w.name,via:w.via};if(sessionStorage.getItem("drv"))load();else showDashboard();}
 else if(w.loggedIn)load();})();

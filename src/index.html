@@ -79,13 +79,13 @@ th{color:#96733c}
 <div class="map hidden" id="destMap"></div></div>
 
 <div class="step"><h2><span id="lugNum">5</span>人數與行李規範</h2>
-<table>
+<table id="lugTable">
 <tr><th>乘車人數</th><th>21–29 吋行李箱</th></tr>
 <tr><td>1–2 人</td><td>4 件（3 件後廂＋1 件前座）</td></tr>
 <tr><td>3 人</td><td>3 件（後廂）</td></tr>
 <tr><td>4 人</td><td>3 件（後廂）</td></tr>
 </table>
-<div class="hint">貼身小包 30cm 內免計；21 吋以下隨身包袋 2 件計 1 件；高爾夫球袋計 1 件；折疊輪椅計 2 件；單車拆輪組計 3 件。輪椅請折疊，特殊行李請先留言詢問。</div>
+<div class="hint" id="lugNote">貼身小包 30cm 內免計；21 吋以下隨身包袋 2 件計 1 件；高爾夫球袋計 1 件；折疊輪椅計 2 件；單車拆輪組計 3 件。輪椅請折疊，特殊行李請先留言詢問。</div>
 <div style="display:flex;gap:10px;margin:10px 0">
 <label style="flex:1">乘車人數<br><select id="people" style="width:100%;font-size:18px;padding:10px"><option value="">請選擇</option><option value="1">1 人</option><option value="2">2 人</option><option value="3">3 人</option><option value="4">4 人</option></select></label>
 <label style="flex:1">行李件數<br><select id="bags" style="width:100%;font-size:18px;padding:10px"><option value="">請選擇</option><option value="0">0 件</option><option value="1">1 件</option><option value="2">2 件</option><option value="3">3 件</option><option value="4">4 件</option></select></label>
@@ -106,6 +106,14 @@ const API="__API_URL__";
 const LIFF_ID = "__LIFF_ID__";
 // 這位司機的營業站點（Worker 依牌照縣市填入；沒填時＝台中，跟以前一樣）
 const FARE=(()=>{try{return __FARE__}catch(_){return null}})()||{};
+// 人數行李照司機的設定（沒拿到就用原本的 4 人座規範）
+const LUG=(()=>{try{return __LUGGAGE__}catch(_){return null}})()||{max:4,maxBags:4,rows:[{from:1,to:2,bags:4,note:"3 件後廂＋1 件前座"},{from:3,to:3,bags:3,note:"後廂"},{from:4,to:4,bags:3,note:"後廂"}]};
+(()=>{const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const t=document.getElementById("lugTable");t.innerHTML="<tr><th>乘車人數</th><th>21–29 吋行李箱</th></tr>"+LUG.rows.map(r=>"<tr><td>"+(r.from===r.to?r.from:r.from+"–"+r.to)+" 人</td><td>"+r.bags+" 件"+(r.note?"（"+esc(r.note)+"）":"")+"</td></tr>").join("");
+if(LUG.note!=null)document.getElementById("lugNote").textContent=LUG.note;
+const pe=document.getElementById("people"),bg=document.getElementById("bags");
+pe.innerHTML='<option value="">請選擇</option>'+Array.from({length:LUG.max},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 人</option>').join("");
+bg.innerHTML='<option value="">請選擇</option>'+Array.from({length:LUG.maxBags+1},(_,i)=>'<option value="'+i+'">'+i+' 件</option>').join("");})();
 (()=>{const t=[FARE.fare,FARE.call].filter(Boolean);if(!t.length)return;const el=document.getElementById("fareBox");el.textContent=t.join("\n");el.style.whiteSpace="pre-line";el.style.display="";})();
 const PL=(()=>{try{return __PLACES__}catch(_){return null}})()||{city:"臺中市",hsr:[{id:"h-tc",name:"高鐵台中站",pin:"24.112129,120.616321"}],air:[{id:"a-rmq",name:"台中國際機場",pin:"24.25383,120.59968"}]};
 const FLIGHT_RE=/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/;
@@ -193,7 +201,7 @@ function validate(){
 }
 function lugOver(){const p=Number($("people").value),b=Number($("bags").value);
   if(!p||$("bags").value==="")return false;
-  const max=p<=2?4:3; const over=b>max;
+  const r=LUG.rows.find(x=>p>=x.from&&p<=x.to);const max=r?r.bags:0; const over=b>max;
   $("lugWarn").textContent=over?("⚠️ "+p+" 人最多 "+max+" 件行李，請減少行李或留言詢問"):"";
   return over;}
 ["addr","dest","date","phone"].forEach(id=>$(id).addEventListener("input",validate));

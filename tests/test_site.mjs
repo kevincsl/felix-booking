@@ -69,7 +69,7 @@ r = await call(SITE + "/admin"); ok(r.status === 200 && (await r.text()).include
 r = await call(SITE + "/nope"); ok(r.status === 404, "其他路徑照舊 404");
 
 // ---- 圖示、robots、sitemap ----
-r = await call(SITE + "/site/icon.png"); ok(r.status === 200 && r.headers.get("Content-Type") === "image/png", "官網圖示");
+r = await call(SITE + "/site/icon.png"); ok(r.status === 200 && /^image\/(png|jpeg)$/.test(r.headers.get("Content-Type")), "官網圖示");
 r = await call(SITE + "/robots.txt"); h = await r.text();
 ok(h.includes("Disallow: /admin") && h.includes("Disallow: /d/") && h.includes("Disallow: /pay/") && h.includes("Sitemap: https://driver.mirai.tw/sitemap.xml"), "robots.txt 擋後台與客人表單、指向 sitemap");
 r = await call(OLD + "/robots.txt"); h = await r.text(); ok(!h.includes("Sitemap"), "舊網址 robots 不列 sitemap");

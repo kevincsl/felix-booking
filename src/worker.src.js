@@ -391,7 +391,7 @@ async function verify(req, clientId) {
 //   司機帳號：D1 driver_accounts 表（KV 模式時用 KV "driver-accounts"）
 //   舊的管理密碼（ADMIN_KEY、x-admin-key）已移除，後台只能用 LINE 登入（使用者 2026-12-27 定案）
 // Session 存在 KV（有到期時間）。
-const SESSION_TTL = 12 * 3600;
+const SESSION_TTL = 30 * 24 * 3600; // 登入維持 30 天（2026-12-29 林老師核准）
 const hex = buf => [...new Uint8Array(buf)].map(x => x.toString(16).padStart(2, "0")).join("");
 const randToken = (n = 32) => hex(crypto.getRandomValues(new Uint8Array(n)));
 const sha256hex = async s => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
@@ -424,8 +424,9 @@ async function getAuth(req, env) {
     const raw = await env.BOOKINGS.get("session:" + await sha256hex(t));
     if (raw) { const s = JSON.parse(raw); if (s.exp > Date.now()) {
       // 設了管理者入口後，不是從那裡登入的管理者帳號只有司機視角
-      if (s.role === "admin" && !s.adm && adminPath(env)) return { ...s, role: "driver", driverId: s.driverId || DRIVER_ID };
-      return s; } }
+      const canAdmin = !!s.canAdmin || s.role === "admin";
+      if (s.role === "admin" && !s.adm && adminPath(env)) return { ...s, role: "driver", driverId: s.ownDriverId || s.driverId || DRIVER_ID, canAdmin };
+      return { ...s, canAdmin }; } }
   }
   return null;
 }
@@ -438,7 +439,7 @@ const htmlMsg = (title, body, s = 200, back = "/admin") => new Response(
 async function handleLogin(req, env, url, platform) {
   if (url.pathname === "/admin/whoami") {
     const a = await getAuth(req, env);
-    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", via: a ? "line" : "", lineLogin: lineLoginOn(env), contact: contactUrl(env) });
+    return ajson({ loggedIn: !!a, role: a ? a.role : "", name: a ? a.name : "", driverId: a ? a.driverId : "", canAdmin: !!(a && a.canAdmin), via: a ? "line" : "", lineLogin: lineLoginOn(env), contact: contactUrl(env) });
   }
   const ap = adminPath(env), viaAdm = !!ap && url.pathname === ap;
   if ((url.pathname === "/admin/login" || viaAdm) && req.method === "GET") {
@@ -465,21 +466,37 @@ async function handleLogin(req, env, url, platform) {
     const vj = vr.ok ? await vr.json() : {};
     if (!vj.sub) return htmlMsg("登入失敗", "<p>登入資料驗證失敗，請重新登入。</p>", 400);
     let r = await roleFor(env, platform, vj.sub);
+    const canAdmin = !!(r && r.role === "admin");
+    const ownDriverId = canAdmin ? ((await platform.driverOf(vj.sub)) || DRIVER_ID) : "";
     const adm = !!ap && state.endsWith("a");
     // 管理者帳號從 /admin 登入：只進司機視角（自己綁的司機，沒有就是 Felix）
-    if (r && r.role === "admin" && ap && !adm) r = { role: "driver", driverId: (await platform.driverOf(vj.sub)) || DRIVER_ID };
+    if (r && r.role === "admin" && ap && !adm) r = { role: "driver", driverId: ownDriverId };
     if (!r) {
       await audit(platform, { action: "login_denied", actor: vj.sub });
       return htmlMsg("此 LINE 帳號沒有後台權限", `<p>請把下面這串代碼傳給客服開通：</p><p><code style="font-size:18px">${escHtml(vj.sub)}</code></p>`, 403);
     }
     const token = randToken(32);
-    const sess = { sub: vj.sub, name: String(vj.name || "").slice(0, 50), role: r.role, driverId: r.driverId, ...(r.role === "admin" && adm ? { adm: true } : {}), exp: Date.now() + SESSION_TTL * 1000 };
+    const sess = { sub: vj.sub, name: String(vj.name || "").slice(0, 50), role: r.role, driverId: r.driverId, ...(canAdmin ? { canAdmin: true, ownDriverId } : {}), ...(r.role === "admin" && adm ? { adm: true } : {}), exp: Date.now() + SESSION_TTL * 1000 };
     await env.BOOKINGS.put("session:" + await sha256hex(token), JSON.stringify(sess), { expirationTtl: SESSION_TTL });
     await audit(platform, { action: "login", actor: vj.sub, role: r.role, driverId: r.driverId });
     const h = new Headers({ Location: "/admin", "Cache-Control": "no-store" });
     h.append("Set-Cookie", setCookie("fs", token, SESSION_TTL));
     h.append("Set-Cookie", setCookie("fl", "", 0, "Lax"));
     return new Response(null, { status: 302, headers: h });
+  }
+  if (url.pathname === "/admin/switch" && req.method === "POST") {
+    const a = await getAuth(req, env);
+    if (!a || !a.canAdmin) return ajson({ error: "forbidden" }, 403);
+    const body = await req.json().catch(() => ({}));
+    const t = getCookie(req, "fs"), key = "session:" + await sha256hex(t);
+    const raw = await env.BOOKINGS.get(key); if (!raw) return ajson({ error: "unauthorized" }, 401);
+    const sess = JSON.parse(raw);
+    if (body.to === "admin") { sess.role = "admin"; sess.adm = true; sess.driverId = ""; }
+    else { sess.role = "driver"; sess.adm = false; sess.driverId = sess.ownDriverId || DRIVER_ID; }
+    sess.canAdmin = true;
+    const remain = Math.max(60, Math.floor((sess.exp - Date.now()) / 1000));
+    await env.BOOKINGS.put(key, JSON.stringify(sess), { expirationTtl: remain });
+    return ajson({ ok: true, role: sess.role });
   }
   if (url.pathname === "/admin/logout" && req.method === "POST") {
     const t = getCookie(req, "fs");
@@ -1259,7 +1276,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   // 畫面顯示用的設定：Felix 舊預設值只用來顯示，存檔仍以 D1 為準
   return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, tier: tierOf(settings) },
     driver: { id: drv.id, status: drv.status, formUrl: url.origin + "/d/" + drv.id + "/" },
-    me: { role: auth.role, name: auth.name || "", via: "line" }, dataMode: store.mode, d1Bound: !!env.DB,
+    me: { role: auth.role, name: auth.name || "", canAdmin: !!auth.canAdmin, via: "line" }, dataMode: store.mode, d1Bound: !!env.DB,
     places: { all: PLACES, cities: CITY_PLACES, mine: placeView(driverPlaces(settings)), noPickup: driverPlaces(settings).noPickup } });
 }
 

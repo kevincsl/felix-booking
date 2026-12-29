@@ -283,6 +283,7 @@ function showLogin(msg){document.getElementById("login").style.display="";docume
 async function logout(){await fetch("/admin/logout",{method:"POST"});location.reload();}
 function renderMe(me,drv){me=me||{};const el=document.getElementById("meBar");el.style.display="";el.textContent="";
 el.append(document.createTextNode((me.name?me.name+"・":"")+(me.role==="admin"?"管理者":"司機")+"（LINE 登入）"+"　"));
+if(me.canAdmin){const sw=document.createElement("button");sw.className="ghost";sw.textContent=me.role==="admin"?"切換司機視角":"切換管理者";sw.onclick=async()=>{await fetch("/admin/switch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({to:me.role==="admin"?"driver":"admin"})});sessionStorage.removeItem("drv");location.reload();};el.append(sw);el.append(document.createTextNode("　"));}
 const b=document.createElement("button");b.className="ghost";b.textContent="登出";b.onclick=logout;el.append(b);
 if(me.role==="admin"&&drv){const v=document.createElement("div");v.style.margin="6px 0";
 v.append(document.createTextNode("正在查看司機："+drv.id+"（管理者查看會留下紀錄）　"));
@@ -356,6 +357,6 @@ localStorage.removeItem("ak");localStorage.removeItem("bioCred");sessionStorage.
 document.getElementById("lineBtn").style.display=w.lineLogin?"":"none";
 if(w.contact&&/^https:\/\//.test(w.contact)){const c=document.getElementById("contactLink");c.href=w.contact;c.style.display="";}
 if(!w.lineLogin)document.getElementById("loginMsg").textContent="後台登入尚未設定";
-if(w.loggedIn&&w.role==="admin"){window.__me={role:"admin",name:w.name,via:w.via};if(sessionStorage.getItem("drv"))load();else showDashboard();}
+if(w.loggedIn&&w.role==="admin"){window.__me={role:"admin",name:w.name,via:w.via,canAdmin:w.canAdmin};if(sessionStorage.getItem("drv"))load();else showDashboard();}
 else if(w.loggedIn)load();})();
 </script></body></html>

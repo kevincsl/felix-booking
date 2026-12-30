@@ -57,7 +57,7 @@ r = await call("/signup/apply", J("POST", good, { "CF-Connecting-IP": "1.1.1.1" 
 ok(r.status === 200 && /^S\d{6}-[0-9A-F]{6}$/.test(j.id) && j.trialMonths === 3, "送出申請，拿到申請編號");
 const appId = j.id;
 const row = db.db.prepare("SELECT * FROM signup_applications WHERE id=?").get(appId);
-ok(row && row.status === "new" && row.phone_digits === "0912345678" && row.brand === "阿明多元計程車", "申請存進 D1");
+ok(row && row.status === "approved" && row.phone_digits === "0912345678" && row.brand === "阿明多元計程車", "申請存進 D1");
 r = await call("/signup/apply", J("POST", { ...good, brand: "阿明再一次" }, { "CF-Connecting-IP": "1.1.1.1" })); j = await r.json();
 ok(j.id === appId && db.db.prepare("SELECT COUNT(*) n FROM signup_applications").get().n === 1, "同一支手機 24 小時內重送，沿用同一筆");
 for (let i = 0; i < 5; i++) r = await call("/signup/apply", J("POST", { ...good, phone: "091100000" + i }, { "CF-Connecting-IP": "2.2.2.2" }));
@@ -68,28 +68,25 @@ const spamIds = db.db.prepare("SELECT id FROM signup_applications WHERE phone LI
 r = await call("/admin/signups"); ok(r.status === 401, "沒登入看不到申請");
 const fsA = await login("Uadmin");
 r = await call("/admin/signups", { headers: { Cookie: fsA } }); j = await r.json();
-ok(r.status === 200 && j.open === 6 && j.signups.some(s => s.id === appId && s.lineId === "aming") && j.mode === "mock" && j.payment === "mock", "管理者看到申請清單");
+ok(r.status === 200 && j.open === 0 && j.signups.some(s => s.id === appId && s.lineId === "aming") && j.mode === "mock" && j.payment === "mock", "管理者看到申請清單");
 r = await call("/admin/drivers", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.signup === "mock" && j.payment === "mock", "司機清單回傳申請與付款模式");
-r = await call("/admin/signups/" + appId + "/create", J("POST", { driverId: "Bad ID" }, { Cookie: fsA })); ok(r.status === 400, "代號不合格擋掉");
-r = await call("/admin/signups/" + appId + "/create", J("POST", { driverId: "felix" }, { Cookie: fsA })); ok(r.status === 409, "代號重複擋掉");
-r = await call("/admin/signups/" + appId + "/create", J("POST", { driverId: "aming" }, { Cookie: fsA })); j = await r.json();
+const autoId = db.db.prepare("SELECT driver_id FROM signup_applications WHERE id=?").get(appId).driver_id;
 const trialEnd = addMonths(twToday(), 3);
-ok(r.status === 200 && j.id === "aming" && j.expiresOn === trialEnd, "從申請建立司機，試用到 3 個月後（" + trialEnd + "）");
-const d = db.db.prepare("SELECT status FROM drivers WHERE id='aming'").get(), st = JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='aming'").get().data), pf = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id='aming'").get();
+ok(!!autoId, "AI 自動審核開通建立司機代號 " + autoId);
+const d = db.db.prepare("SELECT status FROM drivers WHERE id=?").get(autoId), st = JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id=?").get(autoId).data), pf = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id=?").get(autoId);
 ok(d.status === "pending" && st.tier === "Lite" && st.brand === "阿明多元計程車", "新司機是待開通、Lite 等級、品牌帶入");
 ok(st.plateCity === "臺中市" && st.hsrStations.join() === "h-tc,h-ch,h-ml" && st.airports.join() === "a-rmq,a-tpe,a-khh", "新司機帶入牌照縣市與預設站點");
 ok(pf.billing === "trial" && pf.expires_on === trialEnd && pf.phone === "0912-345-678" && pf.city === "臺中市" && pf.note.includes(appId) && pf.note.includes("aming"), "司機資料：試用、到期日、電話、城市、備註有申請編號");
-ok(db.db.prepare("SELECT status,driver_id FROM signup_applications WHERE id=?").get(appId).driver_id === "aming", "申請標為已建立");
+ok(db.db.prepare("SELECT status,driver_id FROM signup_applications WHERE id=?").get(appId).driver_id === autoId, "申請標為已建立");
 r = await call("/admin/signups/" + appId + "/create", J("POST", { driverId: "aming2" }, { Cookie: fsA })); ok(r.status === 409, "同一筆申請不能建兩次");
-r = await call("/admin/signups/" + spamIds[0] + "/reject", J("POST", {}, { Cookie: fsA })); ok(r.status === 200 && db.db.prepare("SELECT status FROM signup_applications WHERE id=?").get(spamIds[0]).status === "rejected", "不受理");
-ok(db.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action IN ('signup_create_driver','signup_reject')").get().n === 2, "建立與不受理都有操作紀錄");
-db.db.prepare("INSERT INTO driver_accounts (line_user_id,driver_id,created_at) VALUES (?,?,?)").run("U" + "b".repeat(32), "aming", "x");
+r = await call("/admin/signups/" + spamIds[0] + "/reject", J("POST", {}, { Cookie: fsA })); ok(r.status === 409, "已自動開通的申請不能再不受理");
+db.db.prepare("INSERT INTO driver_accounts (line_user_id,driver_id,created_at) VALUES (?,?,?)").run("U" + "b".repeat(32), autoId, "x");
 const fsD = await login("U" + "b".repeat(32));
 r = await call("/admin/signups", { headers: { Cookie: fsD } }); ok(r.status === 403, "司機看不到申請清單");
-r = await call("/admin/drivers/aming/paylink", J("POST", {}, { Cookie: fsD })); ok(r.status === 403, "司機不能產生付款連結");
+r = await call("/admin/drivers/" + autoId + "/paylink", J("POST", {}, { Cookie: fsD })); ok(r.status === 403, "司機不能產生付款連結");
 
 // ---- 模擬付款 ----
-r = await call("/admin/drivers/aming/paylink", J("POST", { months: 1 }, { Cookie: fsA })); j = await r.json();
+r = await call("/admin/drivers/" + autoId + "/paylink", J("POST", { months: 1 }, { Cookie: fsA })); j = await r.json();
 ok(r.status === 200 && j.amount === 99 && j.plan === "Lite" && j.provider === "mock" && j.url.startsWith(B + "/pay/"), "產生付款連結（Lite 1 個月，暫定 99 元）");
 const payUrl = new URL(j.url), payId = j.id;
 r = await call(payUrl.pathname + "?t=wrong"); ok(r.status === 404, "付款連結 token 錯就找不到");
@@ -97,34 +94,34 @@ r = await call(payUrl.pathname + payUrl.search); h = await r.text(); ok(r.status
 r = await call(payUrl.pathname + "/mock", J("POST", { t: "wrong", result: "paid" })); ok(r.status === 404, "模擬付款 token 錯擋掉");
 r = await call(payUrl.pathname + "/mock", J("POST", { t: payUrl.searchParams.get("t"), result: "paid" }, { Cookie: "" }), { ...env, SIGNUP: "" }); ok(r.status === 404 || r.status === 400, "關掉 SIGNUP 後不能模擬付款");
 r = await call(payUrl.pathname + "/mock", J("POST", { t: payUrl.searchParams.get("t"), result: "paid" })); j = await r.json();
-const pf2 = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id='aming'").get();
+const pf2 = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id='"+autoId+"'").get();
 ok(r.status === 200 && j.status === "paid" && pf2.billing === "paid" && pf2.expires_on === addMonths(trialEnd, 1), "模擬付款成功：繳費改已繳，到期日從試用到期再延 1 個月");
 ok(db.db.prepare("SELECT status,provider_ref FROM payments WHERE id=?").get(payId).provider_ref.startsWith("MOCK-"), "付款紀錄標已付");
 r = await call(payUrl.pathname + "/mock", J("POST", { t: payUrl.searchParams.get("t"), result: "paid" })); ok(r.status === 409, "同一筆不能付兩次");
-r = await call("/admin/drivers/aming/paylink", J("POST", { months: 3, plan: "Pro" }, { Cookie: fsA })); j = await r.json(); const u2 = new URL(j.url);
+r = await call("/admin/drivers/" + autoId + "/paylink", J("POST", { months: 3, plan: "Pro" }, { Cookie: fsA })); j = await r.json(); const u2 = new URL(j.url);
 ok(j.amount === 2097 && j.months === 3 && j.plan === "Premium", "指定舊名 Pro 當 Premium：3 個月 2,097 元");
 r = await call(u2.pathname + "/mock", J("POST", { t: u2.searchParams.get("t"), result: "failed" })); j = await r.json();
-ok(j.status === "failed" && db.db.prepare("SELECT billing,expires_on FROM driver_profile WHERE driver_id='aming'").get().expires_on === addMonths(trialEnd, 1), "模擬付款失敗：到期日不變");
-ok(JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='aming'").get().data).tier === "Lite", "付款失敗等級不變");
-r = await call("/admin/drivers/aming/paylink", J("POST", {}, { Cookie: fsA }), { ...env, SIGNUP: "" }); ok(r.status === 400, "沒設付款方式不能產生付款連結");
+ok(j.status === "failed" && db.db.prepare("SELECT billing,expires_on FROM driver_profile WHERE driver_id='"+autoId+"'").get().expires_on === addMonths(trialEnd, 1), "模擬付款失敗：到期日不變");
+ok(JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='"+autoId+"'").get().data).tier === "Lite", "付款失敗等級不變");
+r = await call("/admin/drivers/" + autoId + "/paylink", J("POST", {}, { Cookie: fsA }), { ...env, SIGNUP: "" }); ok(r.status === 400, "沒設付款方式不能產生付款連結");
 r = await call("/pay/notify/ecpay", { method: "POST", body: "x" }); ok(r.status === 404, "真金流回呼還沒接（404）");
 ok(db.db.prepare("SELECT COUNT(*) n FROM audit_log WHERE action='payment_paid'").get().n === 1, "付款成功有操作紀錄");
 
 // ---- Free 免費版 ----
-r = await call("/signup/apply", J("POST", { ...good, plan: "Free", phone: "0922333444", brand: "小林計程車" }, { "CF-Connecting-IP": "3.3.3.3" })); j = await r.json(); ok(r.status === 200, "可以申請 Free 免費版");
-r = await call("/admin/signups/" + j.id + "/create", J("POST", { driverId: "lin" }, { Cookie: fsA })); j = await r.json();
-const pfF = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id='lin'").get(), stF = JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='lin'").get().data);
-ok(r.status === 200 && stF.tier === "Free" && pfF.billing === "none" && pfF.expires_on === "" && j.expiresOn === "", "Free 建立司機：等級 Free、沒有到期日、不用繳費");
-r = await call("/admin/drivers?q=lin", { headers: { Cookie: fsA } }); j = await r.json(); const lin = j.drivers.find(x => x.id === "lin");
+r = await call("/signup/apply", J("POST", { ...good, plan: "Free", phone: "0922333444", brand: "小林計程車" }, { "CF-Connecting-IP": "3.3.3.3" })); j = await r.json(); ok(r.status === 200 && j.autoApproved, "可以申請 Free 免費版並自動開通");
+const linId = j.driverId;
+const pfF = db.db.prepare("SELECT * FROM driver_profile WHERE driver_id=?").get(linId), stF = JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id=?").get(linId).data);
+ok(stF.tier === "Free" && pfF.billing === "none" && pfF.expires_on === "", "Free 建立司機：等級 Free、沒有到期日、不用繳費");
+r = await call("/admin/drivers", { headers: { Cookie: fsA } }); j = await r.json(); const lin = j.drivers.find(x => x.id === linId);
 ok(lin && lin.limit === 20 && lin.tier === "Free" && !lin.flags.includes("expired"), "司機清單：Free 名額 20、沒有到期提醒");
-r = await call("/admin/drivers/lin/paylink", J("POST", {}, { Cookie: fsA })); j = await r.json(); ok(r.status === 400 && j.error === "free_plan", "Free 不指定方案不能產生付款連結");
-r = await call("/admin/drivers/lin/paylink", J("POST", { plan: "Lite" }, { Cookie: fsA })); j = await r.json(); ok(r.status === 200 && j.plan === "Lite" && j.amount === 99, "Free 升級：指定 Lite 可以產生付款連結");
-r = await call("/admin/drivers/lin/tier", J("POST", { tier: "Gold" }, { Cookie: fsA })); ok(r.status === 400, "不存在的等級擋掉");
-r = await call("/admin/drivers/lin/tier", J("POST", { tier: "Premium" }, { Cookie: fsA })); ok(r.status === 200 && JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='lin'").get().data).tier === "Premium", "管理者可改成 Premium");
-r = await call("/admin/drivers?q=lin", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.find(x => x.id === "lin").limit === 2000, "Premium 名額 2,000");
+r = await call("/admin/drivers/" + linId + "/paylink", J("POST", {}, { Cookie: fsA })); j = await r.json(); ok(r.status === 400 && j.error === "free_plan", "Free 不指定方案不能產生付款連結");
+r = await call("/admin/drivers/" + linId + "/paylink", J("POST", { plan: "Lite" }, { Cookie: fsA })); j = await r.json(); ok(r.status === 200 && j.plan === "Lite" && j.amount === 99, "Free 升級：指定 Lite 可以產生付款連結");
+r = await call("/admin/drivers/" + linId + "/tier", J("POST", { tier: "Gold" }, { Cookie: fsA })); ok(r.status === 400, "不存在的等級擋掉");
+r = await call("/admin/drivers/" + linId + "/tier", J("POST", { tier: "Premium" }, { Cookie: fsA })); ok(r.status === 200 && JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='"+linId+"'").get().data).tier === "Premium", "管理者可改成 Premium");
+r = await call("/admin/drivers", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.find(x => x.id === linId).limit === 2000, "Premium 名額 2,000");
 // 舊資料存著 Pro：讀出來當 Premium
-db.db.prepare("UPDATE driver_settings SET data=? WHERE driver_id='lin'").run(JSON.stringify({ tier: "Pro", brand: "小林計程車" }));
-r = await call("/admin/drivers?tier=Premium", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.some(x => x.id === "lin" && x.tier === "Premium" && x.limit === 2000), "舊資料 Pro 顯示為 Premium、名額 2,000、可用 Premium 篩選");
+db.db.prepare("UPDATE driver_settings SET data=? WHERE driver_id='"+linId+"'").run(JSON.stringify({ tier: "Pro", brand: "小林計程車" }));
+r = await call("/admin/drivers?tier=Premium", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.some(x => x.id === linId && x.tier === "Premium" && x.limit === 2000), "舊資料 Pro 顯示為 Premium、名額 2,000、可用 Premium 篩選");
 
 // ---- 後台只剩 LINE 登入 ----
 r = await call("/admin"); h = await r.text(); ok(!h.includes("x-admin-key") && !h.includes("管理密碼（過渡期）") && !h.includes("keyLogin"), "後台頁面沒有管理密碼登入");

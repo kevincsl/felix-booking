@@ -27,13 +27,20 @@ input[type=date],select{padding:14px;border:2px solid #e8e0d2;border-radius:12px
 table{width:100%;border-collapse:collapse;font-size:15px}
 th,td{padding:9px 6px;border-bottom:1px solid #efe8da;text-align:left}
 th{color:#96733c}
-.confirm{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-size:16px;line-height:1.5}
-.confirm input{width:24px;height:24px;flex:none;margin-top:1px}
-#send{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));padding:18px;border:0;border-radius:14px;background:#06c755;color:#fff;font-size:19px;font-weight:700}
+.confirm{display:flex;gap:12px;align-items:center;margin-top:14px;font-size:17px;line-height:1.5;padding:14px;border:2px solid #2e7d32;border-radius:12px;background:#f1f8e9;cursor:pointer;min-height:56px}
+.confirm input{width:28px;height:28px;flex:none}
+#progress{display:flex;gap:8px;margin-bottom:14px}
+#progress div{flex:1;text-align:center;padding:10px 4px;border-radius:10px;background:#efe8da;color:#8a7f6d;font-size:15px;font-weight:700}
+#progress div.on{background:#06c755;color:#fff}
+#nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:#faf7f2;border-top:1px solid #e8e0d2}
+#prevBtn{flex:1;padding:18px;border:2px solid #96733c;border-radius:14px;background:#fff;color:#7a5c2e;font-size:18px;font-weight:700}
+#nextBtn{flex:2;padding:18px;border:0;border-radius:14px;background:#06c755;color:#fff;font-size:19px;font-weight:700}
+#send{flex:2;padding:18px;border:0;border-radius:14px;background:#06c755;color:#fff;font-size:19px;font-weight:700}
 #send:disabled{background:#c9c2b4}
 #msg{text-align:center;color:#b03a2e;margin-top:10px;font-size:15px;min-height:20px}
 .hidden{display:none}
-.map{height:260px;border-radius:12px;margin-top:10px;border:2px solid #e8e0d2;z-index:0}
+.map{height:62vh;height:62dvh;min-height:420px;margin:12px -18px -18px;border-top:2px solid #e8e0d2;border-radius:0 0 16px 16px;z-index:0}
+.centerpin{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:1000;pointer-events:none;font-size:40px;line-height:1;text-shadow:0 1px 3px rgba(0,0,0,.5)}
 .mapbtn{margin-top:10px;padding:12px 16px;border:2px solid #96733c;border-radius:12px;background:#f7efe0;font-size:16px;font-weight:700;color:#7a5c2e}
 </style>
 </head>
@@ -44,8 +51,10 @@ th{color:#96733c}
 <button class="opt sel" id="tabBook">我要預約</button>
 <button class="opt" id="tabMine">我的預約</button>
 </div>
+<div id="progress"><div id="prog1" class="on">1 類型・時間・行李</div><div id="prog2">2 上下車地點</div><div id="prog3">3 確認・電話</div></div>
 <div id="mineView" class="hidden"></div>
 <div id="bookView">
+<div id="page1">
 
 <div class="step"><h2><span>1</span>接送類型</h2>
 <div class="opts" id="types">
@@ -67,18 +76,7 @@ th{color:#96733c}
 <div class="dt"><input type="date" id="date"><select id="time"></select></div>
 <div class="hint">以 10 分鐘為單位，建議提前 1 小時以上預約</div></div>
 
-<div class="step"><h2><span>4</span><span id="addrTitle">上車地址</span></h2>
-<input type="text" id="addr" placeholder="請輸入地址">
-<div class="hint" id="addrHint"></div><div class="hint">地圖/GPS 為預估位置，地址若有錯誤請手動修改，圖釘可拖曳微調；送出時會一併附上圖釘 GPS 位置給司機。</div>
-<button class="mapbtn" id="addrMapBtn">用地圖選地點</button>
-<div class="map hidden" id="addrMap"></div></div>
-
-<div class="step hidden" id="destStep"><h2><span>5</span>目的地地址</h2>
-<input type="text" id="dest" placeholder="請輸入目的地地址">
-<button class="mapbtn" id="destMapBtn">用地圖選地點</button>
-<div class="map hidden" id="destMap"></div></div>
-
-<div class="step"><h2><span id="lugNum">5</span>人數與行李規範</h2>
+<div class="step"><h2><span>4</span>人數與行李規範</h2>
 <table id="lugTable">
 <tr><th>乘車人數</th><th>21–29 吋行李箱</th></tr>
 <tr><td>1–2 人</td><td>4 件（3 件後廂＋1 件前座）</td></tr>
@@ -93,13 +91,29 @@ th{color:#96733c}
 <div class="hint" id="lugWarn" style="color:#c62828"></div>
 <label class="confirm"><input type="checkbox" id="lugOk"><span>我已閱讀，確認人數與行李符合上表規範</span></label>
 </div>
+</div>
+<div id="page2" class="hidden">
+<div class="step" id="endpointStep"><h2>另一端地點</h2><div id="endpointInfo" style="font-size:17px;line-height:1.6"></div></div>
+<div class="step"><h2><span>1</span><span id="addrTitle">上車地址</span></h2>
+<input type="text" id="addr" placeholder="請輸入地址">
+<div class="hint" id="addrHint"></div><div class="hint">地圖/GPS 為預估位置，地址若有錯誤請手動修改，圖釘可拖曳微調；送出時會一併附上圖釘 GPS 位置給司機。</div>
+<button class="mapbtn" id="addrMapBtn">用地圖選地點</button>
+<div class="map hidden" id="addrMap"></div></div>
 
-<div class="step"><h2><span id="phNum">6</span>聯絡電話</h2>
+<div class="step hidden" id="destStep"><h2><span>2</span>目的地地址</h2>
+<input type="text" id="dest" placeholder="請輸入目的地地址">
+<button class="mapbtn" id="destMapBtn">用地圖選地點</button>
+<div class="map hidden" id="destMap"></div></div>
+
+</div>
+<div id="page3" class="hidden">
+<div class="step"><h2>確認預約內容</h2><div id="summary" style="font-size:17px;line-height:1.9"></div></div>
+<div class="step"><h2>聯絡電話</h2>
 <input type="tel" id="phone" placeholder="09xx-xxx-xxx" inputmode="tel" list="phoneList"><datalist id="phoneList"></datalist>
 <div class="hint">方便司機與您確認預約</div></div>
-
-</div><div id="fareBox" style="display:none;margin:12px 0;padding:12px 14px;border-radius:12px;background:#fff8e6;font-size:15px;line-height:1.6"></div><div id="msg"></div>
-<button id="send" disabled>送出預約</button>
+</div>
+</div><div id="msg"></div>
+<div id="nav"><button id="prevBtn" class="hidden">上一步</button><button id="nextBtn">下一步</button><button id="send" class="hidden" disabled>送出預約</button></div>
 
 <script>
 const API="__API_URL__";
@@ -114,11 +128,10 @@ if(LUG.note!=null)document.getElementById("lugNote").textContent=LUG.note;
 const pe=document.getElementById("people"),bg=document.getElementById("bags");
 pe.innerHTML='<option value="">請選擇</option>'+Array.from({length:LUG.max},(_,i)=>'<option value="'+(i+1)+'">'+(i+1)+' 人</option>').join("");
 bg.innerHTML='<option value="">請選擇</option>'+Array.from({length:LUG.maxBags+1},(_,i)=>'<option value="'+i+'">'+i+' 件</option>').join("");})();
-(()=>{const t=[FARE.fare,FARE.call].filter(Boolean);if(!t.length)return;const el=document.getElementById("fareBox");el.textContent=t.join("\n");el.style.whiteSpace="pre-line";el.style.display="";})();
 const PL=(()=>{try{return __PLACES__}catch(_){return null}})()||{city:"臺中市",hsr:[{id:"h-tc",name:"高鐵台中站",pin:"24.112129,120.616321"}],air:[{id:"a-rmq",name:"台中國際機場",pin:"24.25383,120.59968"}]};
 const FLIGHT_RE=/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/;
 const normFlight=v=>String(v||"").toUpperCase().replace(/[\s-]/g,"");
-let type="", dir="", pinAddr=null, pinDest=null;
+let type="", dir="", pinAddr=null, pinDest=null, page=1;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v==null?"":v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 const DIR={ "機場接送":[["送機","送機（搭機出國）"],["接機","接機（抵達回國）"]], "高鐵接送":[["送站","送站（搭高鐵出發）"],["接站","接站（搭高鐵抵達）"]], "長程接送":null };
@@ -130,13 +143,13 @@ function setType(v){
   [...$("types").children].forEach(b=>b.classList.toggle("sel",b.dataset.v===v));
   const dirs=DIR[v]; dir="";
   if(dirs){
-    $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden"); $("lugNum").textContent="5"; $("phNum").textContent="6";
+    $("dirStep").classList.remove("hidden"); $("destStep").classList.add("hidden");
     $("dirTitle").textContent = v==="機場接送" ? "送機或接機" : "送站或接站";
     const show = v==="機場接送" && PL.air.every(a=>a.noPickup) ? dirs.filter(d=>d[0]!=="接機") : dirs;
     $("dirs").innerHTML = show.map(d=>`<button class="opt" data-v="${d[0]}">${d[1]}</button>`).join("");
     [...$("dirs").children].forEach(b=>b.onclick=()=>{dir=b.dataset.v;pick($("dirs"),b);addrLabel();updatePlace();});
   }else{
-    $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden"); $("lugNum").textContent="6"; $("phNum").textContent="7";
+    $("dirStep").classList.add("hidden"); $("destStep").classList.remove("hidden");
   }
   addrLabel(); updatePlace(); validate();
 }
@@ -197,7 +210,7 @@ function validate(){
   if(!flightOk())miss.push(normFlight($("flightNo").value)?"班機號碼格式（例：BR61）":"班機號碼或勾選「還不知道」");
   if(!trainOk())miss.push("高鐵車次只填數字");
   if(!$("lugOk").checked)miss.push("勾選行李確認"); if($("phone").value.replace(/\D/g,"").length<9)miss.push("聯絡電話");
-  $("msg").textContent=ok?"":"還缺："+miss.join("、");
+  const pm=typeof pageMissing==="function"?pageMissing(page):miss; $("msg").textContent=pm.length?"還缺："+pm.join("、"):""; updateEndpoint();
 }
 function lugOver(){const p=Number($("people").value),b=Number($("bags").value);
   if(!p||$("bags").value==="")return false;
@@ -260,6 +273,7 @@ function setupMap(btnId,mapId,inputId){
   let map,marker;
   $(btnId).onclick=()=>{
     const el=$(mapId); el.classList.toggle("hidden");
+    $(btnId).textContent=el.classList.contains("hidden")?"用地圖選地點":"收起地圖";
     if(el.classList.contains("hidden"))return;
     if(!map){
       map=L.map(mapId).setView(mapCenter(),13); maps[mapId]=map;
@@ -268,6 +282,10 @@ function setupMap(btnId,mapId,inputId){
       locBtn.onAdd=()=>{const b=L.DomUtil.create("button");b.textContent="◎ 我的位置";b.style.cssText="padding:10px 14px;border:2px solid #96733c;border-radius:10px;background:#fff;font-size:15px;font-weight:700";
         b.onclick=ev=>{ev.preventDefault();ev.stopPropagation();locate(map,null,inputId);};return b;};
       locBtn.addTo(map);
+      const flag=L.DomUtil.create("div","centerpin",el);flag.textContent="📍";
+      let userDrag=false;
+      map.on("dragstart",()=>{userDrag=true;});
+      map.on("moveend",()=>{if(userDrag){userDrag=false;map.fire("click",{latlng:map.getCenter()});}});
       map.on("click",async e=>{
         if(marker)marker.setLatLng(e.latlng); else marker=L.marker(e.latlng,{icon:pinIcon,draggable:true}).addTo(map);marker.on("dragend",()=>map.fire("click",{latlng:marker.getLatLng()}));
         if(inputId==="addr")pinAddr=e.latlng; else pinDest=e.latlng;
@@ -331,11 +349,70 @@ setupMap("destMapBtn","destMap","dest");
   });
 });
 
+
+// 三步分頁導航（2026-12-30）：1類型時間行李 2上下車地點 3確認電話
+function pageMissing(n){
+  const miss=[];
+  if(n===1){
+    if(!type)miss.push("接送類型");
+    if(type&&type!=="長程接送"&&!dir)miss.push("方向");
+    if(type&&type!=="長程接送"&&dir&&!placeList().length)miss.push(dir==="接機"?"這位司機目前沒有提供接機":"接送地點");
+    if(!flightOk())miss.push(normFlight($("flightNo").value)?"班機號碼格式（例：BR61）":"班機號碼或勾選「還不知道」");
+    if(!trainOk())miss.push("高鐵車次只填數字");
+    if(!$("date").value)miss.push("日期");
+    if(!$("people").value)miss.push("乘車人數");
+    if($("bags").value==="")miss.push("行李件數");
+    if(lugOver())miss.push("行李超過規範");
+    if(!$("lugOk").checked)miss.push("勾選行李確認");
+  }else if(n===2){
+    if(!$("addr").value.trim())miss.push($("addrTitle").textContent);
+    else if(!pinAddr)miss.push("點地圖確認位置");
+    if(type==="長程接送"){
+      if(!$("dest").value.trim())miss.push("目的地地址");
+      else if(!pinDest)miss.push("點地圖確認目的地位置");
+    }
+  }else{
+    if($("phone").value.replace(/\D/g,"").length<9)miss.push("聯絡電話");
+  }
+  return miss;
+}
+function updateEndpoint(){
+  const el=$("endpointInfo"); if(!el)return;
+  if(type==="長程接送"){$("endpointStep").classList.add("hidden");return;}
+  $("endpointStep").classList.remove("hidden");
+  const pl=placeList().find(x=>x.id===$("place").value)||placeList()[0];
+  el.textContent=pl?((dir==="接機"||dir==="接站"?"上車地點：":"目的地：")+pl.name):"請先在第 1 步選好方向";
+}
+function renderSummary(){
+  const pl=placeList().find(x=>x.id===$("place").value)||placeList()[0];
+  const rows=[["接送類型",type+(dir?"・"+dir:"")]];
+  if(type!=="長程接送"&&pl)rows.push(["地點",pl.name]);
+  if(type==="機場接送"&&dir==="接機")rows.push(["班機",normFlight($("flightNo").value)||"還不知道，之後告訴司機"]);
+  if(type==="高鐵接送"&&dir==="接站"&&$("trainNo").value.trim())rows.push(["高鐵車次",$("trainNo").value.trim()]);
+  rows.push(["日期時間",$("date").value+" "+sel.value]);
+  rows.push([$("addrTitle").textContent,$("addr").value.trim()]);
+  if(type==="長程接送")rows.push(["目的地地址",$("dest").value.trim()]);
+  rows.push(["人數行李",$("people").value+" 人・行李 "+$("bags").value+" 件"]);
+  $("summary").innerHTML=rows.map(r=>"<div><b>"+esc(r[0])+"：</b>"+esc(r[1])+"</div>").join("");
+}
+function showPage(n){
+  page=n;
+  [1,2,3].forEach(i=>{$("page"+i).classList.toggle("hidden",i!==n);$("prog"+i).classList.toggle("on",i===n);});
+  $("prevBtn").classList.toggle("hidden",n===1);
+  $("nextBtn").classList.toggle("hidden",n===3);
+  $("send").classList.toggle("hidden",n!==3);
+  if(n===2){updateEndpoint();if($("addrMap").classList.contains("hidden"))$("addrMapBtn").click();setTimeout(()=>Object.values(maps).forEach(m=>m.invalidateSize()),60);}
+  if(n===3)renderSummary();
+  window.scrollTo(0,0); validate();
+}
+$("nextBtn").onclick=()=>{const miss=pageMissing(page);if(miss.length){$("msg").textContent="還缺："+miss.join("、");return;}showPage(page+1);};
+$("prevBtn").onclick=()=>showPage(page-1);
+
 // tabs + my bookings
-$("tabBook").onclick=()=>{$("tabBook").classList.add("sel");$("tabMine").classList.remove("sel");$("bookView").classList.remove("hidden");$("mineView").classList.add("hidden");$("send").classList.remove("hidden");};
+$("tabBook").onclick=()=>{$("tabBook").classList.add("sel");$("tabMine").classList.remove("sel");$("bookView").classList.remove("hidden");$("mineView").classList.add("hidden");$("nav").classList.remove("hidden");$("progress").classList.remove("hidden");};
 $("tabMine").onclick=async()=>{
   $("tabMine").classList.add("sel");$("tabBook").classList.remove("sel");
-  $("bookView").classList.add("hidden");$("mineView").classList.remove("hidden");$("send").classList.add("hidden");
+  $("bookView").classList.add("hidden");$("mineView").classList.remove("hidden");$("nav").classList.add("hidden");$("progress").classList.add("hidden");
   const v=$("mineView"); v.innerHTML='<div class="step">查詢中…</div>';
   try{
     const r=await fetch(API+"/bookings",{headers:{"Authorization":"Bearer "+liff.getIDToken()}});
@@ -355,8 +432,10 @@ $("tabMine").onclick=async()=>{
     v.querySelectorAll("[data-cancel]").forEach(btn=>btn.onclick=async()=>{
       if(!confirm("確定取消這筆預約？"))return;
       const cr=await fetch(API+"/bookings/"+btn.dataset.cancel+"/cancel",{method:"POST",headers:{"Authorization":"Bearer "+liff.getIDToken()}});
-      if(!cr.ok){const cj=await cr.json().catch(()=>({}));alert(cj.message||"取消失敗，請致電司機人工取消");return;}
-      try{await liff.sendMessages([{type:"text",text:"【取消預約】"+btn.dataset.cancel}]);}catch(_){$("msg").textContent="地圖搜尋失敗，可手動點地圖";}
+      const cj=await cr.json().catch(()=>({}));
+      if(!cr.ok){alert(cj.message||"取消失敗，請致電司機人工取消");return;}
+      // 後端已推播與確定單同規格的取消卡片；推播不到才代送同版式文字（不送訂單代碼）
+      if(!cj.notified&&cj.text){try{await liff.sendMessages([{type:"text",text:cj.text}]);}catch(_){}}
       $("tabMine").click();
     });
   }catch(_){v.innerHTML='<div class="step">查詢失敗，請稍後再試</div>';}

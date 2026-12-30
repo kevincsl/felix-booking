@@ -94,6 +94,69 @@ await call("/admin/bookings/" + j.id + "/status?driver=felix", J("POST", { statu
 t = textOf(pushes().find(m => m.messages[0].type === "flex") || {}); ok(!t.includes("剩最後一步") && t.includes("車資：依國通車隊規定收費"), "call note off: plain confirm with fare");
 r = await call("/admin/settings?driver=felix", J("POST", { callStep: true }, { Cookie: fsA })); r = await call("/d/felix/"); f = FARE(await r.text()); ok(f.call !== "", "call note back on");
 
+// ---- 取消訊息與確定單同規格（2026-12-30）----
+r = await book("felix", { ...base, datetime: tw(2, "16:00") }, "Uf1", "2013437791"); j = await r.json(); const cancelId = j.id; calls.length = 0;
+cust = { uid: "Uf1", channel: "2013437791" };
+r = await call("/d/felix/bookings/" + cancelId + "/cancel", { method: "POST", headers: { Authorization: "Bearer t" } }); j = await r.json();
+ok(r.status === 200 && j.notified === true, "cancel: notified by push");
+t = textOf(pushes().find(m => m.messages[0].type === "flex") || {});
+ok(t.includes("Felix Taxi 已取消預約"), "cancel card: cancel title");
+ok(t.includes("長程接送") && t.includes("日期時間：" + tw(2, "16:00")) && t.includes("上車地址：台中市西屯區") && t.includes("目的地：彰化"), "cancel card: same detail fields as confirm");
+ok(t.includes("人數：2 人　行李：1 件") && t.includes("車資：依國通車隊規定收費"), "cancel card: people/bags/fare");
+ok(t.includes("暖心提醒") && t.includes("No-Show") && t.includes("不會派車"), "cancel card: warm reminder + cancel rule");
+ok(!t.includes(cancelId) && !(j.text || "").includes(cancelId), "cancel: no internal booking code shown");
+ok((j.text || "").includes("已取消預約") && (j.text || "").includes("日期時間：" + tw(2, "16:00")), "cancel fallback text: same layout");
+
+// ---- 取消凍結門檻司機可設定（2026-12-30）----
+r = await call("/admin/data?driver=felix", { headers: { Cookie: fsA } }); j = await r.json();
+ok(j.settings.cancelLimit === 3 && j.settings.freezeDays === 14, "cancel rule defaults 3 times / 14 days");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelLimit: 21 }, { Cookie: fsA })); ok(r.status === 400, "cancel limit over 20 rejected");
+r = await call("/admin/settings?driver=felix", J("POST", { freezeDays: 366 }, { Cookie: fsA })); ok(r.status === 400, "freeze days over 365 rejected");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelLimit: 2.5 }, { Cookie: fsA })); ok(r.status === 400, "non-integer cancel limit rejected");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelLimit: 2, freezeDays: 7 }, { Cookie: fsA })); ok(r.status === 200, "driver sets cancel rule 2 times / 7 days");
+for (const hm of ["10:00", "14:00"]) { r = await book("felix", { ...base, datetime: tw(3, hm) }, "Ufreeze", "2013437791"); j = await r.json();
+  cust = { uid: "Ufreeze", channel: "2013437791" }; calls.length = 0;
+  r = await call("/d/felix/bookings/" + j.id + "/cancel", { method: "POST", headers: { Authorization: "Bearer t" } }); }
+t = textOf(pushes()); ok(t.includes("取消次數已達 2 次") && t.includes("凍結 7 天"), "freeze message uses driver settings");
+r = await book("felix", { ...base, datetime: tw(4, "10:00") }, "Ufreeze", "2013437791"); ok(r.status === 403, "frozen customer cannot book");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelLimit: 0, freezeDays: 14 }, { Cookie: fsA })); ok(r.status === 200, "driver turns freeze off with 0");
+for (const hm of ["10:00", "14:00", "16:00"]) { r = await book("felix", { ...base, datetime: tw(5, hm) }, "UnoFreeze", "2013437791"); j = await r.json();
+  cust = { uid: "UnoFreeze", channel: "2013437791" }; calls.length = 0;
+  r = await call("/d/felix/bookings/" + j.id + "/cancel", { method: "POST", headers: { Authorization: "Bearer t" } }); }
+ok(!textOf(pushes()).includes("暫時凍結"), "cancelLimit 0: no freeze after 3 cancels");
+r = await book("felix", { ...base, datetime: tw(6, "10:00") }, "UnoFreeze", "2013437791"); ok(r.status === 200, "cancelLimit 0: still can book");
+await call("/admin/settings?driver=felix", J("POST", { cancelLimit: 3, freezeDays: 14 }, { Cookie: fsA }));
+
+// ---- 出發前幾分鐘內不能系統取消，司機可設定（2026-12-30）；設 0 = 隨時可取消 ----
+r = await call("/admin/data?driver=felix", { headers: { Cookie: fsA } }); j = await r.json();
+ok(j.settings.cancelCutoffMin === 30, "cancel cutoff default 30 min");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelCutoffMin: 1441 }, { Cookie: fsA })); ok(r.status === 400, "cancel cutoff over 1440 rejected");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelCutoffMin: 1.5 }, { Cookie: fsA })); ok(r.status === 400, "non-integer cancel cutoff rejected");
+r = await call("/admin/settings?driver=felix", J("POST", { cancelCutoffMin: -1 }, { Cookie: fsA })); ok(r.status === 400, "negative cancel cutoff rejected");
+const soon = mins => new Date(Date.now() + 8 * 3600e3 + mins * 60000).toISOString().slice(0, 16).replace("T", " ");
+await call("/admin/settings?driver=felix", J("POST", { start: "00:00", end: "23:59", cancelCutoffMin: 60 }, { Cookie: fsA }));
+calls.length = 0;
+r = await book("felix", { ...base, datetime: soon(20) }, "Ucutoff", "2013437791"); j = await r.json(); ok(r.status === 200, "cutoff test booking");
+const cutId0 = j.id; calls.length = 0;
+await call("/admin/bookings/" + cutId0 + "/status?driver=felix", J("POST", { status: "confirmed" }, { Cookie: fsA })); await flush(); t = textOf(pushes());
+ok(t.includes("出發前 60 分鐘以上於系統取消") && t.includes("60 分鐘內請直接致電司機"), "confirm card cancel rule uses driver cutoff 60");
+const cutId = cutId0;
+cust = { uid: "Ucutoff", channel: "2013437791" };
+r = await call("/d/felix/bookings/" + cutId + "/cancel", { method: "POST", headers: { Authorization: "Bearer <redacted>" } }); j = await r.json();
+ok(r.status === 403 && j.error === "too_late" && (j.message || "").includes("不到 60 分鐘"), "within 60 min: system cancel blocked with actual minutes");
+await call("/admin/settings?driver=felix", J("POST", { cancelCutoffMin: 0 }, { Cookie: fsA }));
+calls.length = 0;
+r = await call("/d/felix/bookings/" + cutId + "/cancel", { method: "POST", headers: { Authorization: "Bearer <redacted>" } }); j = await r.json();
+ok(r.status === 200, "cutoff 0: cancel anytime before departure");
+await flush(); t = textOf(pushes()) + (j.text || "");
+ok(t.includes("如需取消，請於出發前於系統取消") && !t.includes("0 分鐘"), "cutoff 0: cancel card wording without 0 minutes");
+await call("/admin/settings?driver=felix", J("POST", { cancelCutoffMin: 10 }, { Cookie: fsA }));
+r = await book("felix", { ...base, datetime: soon(25) }, "Ucutoff", "2013437791"); j = await r.json();
+cust = { uid: "Ucutoff", channel: "2013437791" };
+r = await call("/d/felix/bookings/" + j.id + "/cancel", { method: "POST", headers: { Authorization: "Bearer <redacted>" } });
+ok(r.status === 200, "outside cutoff 10 min: cancel allowed");
+await call("/admin/settings?driver=felix", J("POST", { start: "05:30", end: "21:00", cancelCutoffMin: 30 }, { Cookie: fsA }));
+
 // ---- 小黃 ----
 r = await call("/admin/drivers", J("POST", { id: "yellow", brand: "阿明小黃", city: "台中", driverType: "taxi" }, { Cookie: fsA })); ok(r.status === 200, "admin creates a taxi driver");
 ok(JSON.parse(db.db.prepare("SELECT data FROM driver_settings WHERE driver_id='yellow'").get().data).driverType === "taxi", "driver type saved");

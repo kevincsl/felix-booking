@@ -620,15 +620,42 @@ async function handleWebhook(req, env, driverId) {
 
 // ---------- LINE 推播（用該司機自己的 Messaging API token） ----------
 const CONFIRM_NOTE = brand => "本趟為預約載客，由 " + brand + " 合格計程車駕駛為您服務，車輛依規定投保相關保險 🛡️";
-async function pushConfirm(drv, rec) {
-  const token = drv.creds.messagingToken; if (!token) return;
+// 取消規則文案跟著司機設定的 cancelCutoffMin（預設 30 分鐘）；設 0 = 出發前隨時可系統取消，不出現「0 分鐘」
+function cancelRuleText(st){ const m = cancelRule(st).cutoff;
+  return m > 0
+    ? "如需取消，請於出發前 " + m + " 分鐘以上於系統取消；" + m + " 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。"
+    : "如需取消，請於出發前於系統取消；若未取消直接 No-Show，將取消您的預約資格。"; }
+// 確認單與取消單共用同一模板（使用者 2026-12-30：取消訊息要與確定單相同規格），只差標題與結尾文案；不露出內部訂單代碼
+function bookingDetailText(drv, rec) {
+  const fare = fareLine(drv.settings);
+  return rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : "") + (fare ? "\n" + fare : "");
+}
+function bookingText(drv, rec, kind, note) {
+  const brand = drv.settings.brand || "司機";
+  const head = kind === "cancel" ? "❌ " + brand + " 已取消預約" : "✅ " + brand + " 已確認接單 🚕✨";
+  const tail = kind === "cancel"
+    ? "💛 暖心提醒\n" + (note || "這筆預約已取消，不會派車，也不會收取費用。") + "\n" + cancelRuleText(drv.settings) + "\n有其他時間需求，歡迎再預約，謝謝您！🙏"
+    : "💛 暖心提醒\n" + CONFIRM_NOTE(brand) + "\n" + cancelRuleText(drv.settings) + "\n謝謝您的信任預約！🙏";
+  return head + "\n" + bookingDetailText(drv, rec) + "\n\n" + tail;
+}
+function bookingCard(drv, rec, kind, note) {
   const st = drv.settings, brand = st.brand || "司機";
   const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
-  const fare = fareLine(st), call = callStepOn(st);
-  const detail = { type: "text", text: rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : "") + (fare ? "\n" + fare : ""), wrap: true };
-  const cancelRule = "如需取消，請於出發前 30 分鐘以上於系統取消；30 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。";
+  const detail = { type: "text", text: bookingDetailText(drv, rec), wrap: true };
   let contents;
-  if (call) {
+  if (kind === "cancel") {
+    contents = [
+      { type: "text", text: "❌ " + brand + " 已取消預約", weight: "bold", size: "lg", wrap: true },
+      { type: "separator" },
+      { type: "text", text: "預約內容", weight: "bold", size: "sm", color: "#555555" },
+      { ...detail, size: "sm", color: "#555555" },
+      { type: "text", text: "💛 暖心提醒", weight: "bold" },
+      { type: "text", text: (note || "這筆預約已取消，不會派車，也不會收取費用。") + "\n" + cancelRuleText(st) + "\n有其他時間需求，歡迎再預約，謝謝您！🙏", wrap: true },
+    ];
+    return { type: "flex", altText: brand + " 已取消預約 " + rec.datetime + " " + rec.type,
+      contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents } } };
+  }
+  if (callStepOn(st)) {
     // 多元：請客人進線車隊、指定駕駛編號完成正式派單（文字沿用舊版 Felix 確認訊息）
     const fleet = String(st.fleet || "").trim() || "所屬車隊", phone1 = String(st.phone1 || st.phone2).trim(), phone2 = st.phone1 ? String(st.phone2 || "").trim() : "";
     const custIsMobile = /^09/.test(String(rec.phone || "").replace(/\D/g, ""));
@@ -650,7 +677,7 @@ async function pushConfirm(drv, rec) {
       { ...detail, size: "sm", color: "#555555" },
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
       { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },
-      { type: "text", text: cancelRule, size: "sm", color: "#888888", wrap: true },
+      { type: "text", text: cancelRuleText(st), size: "sm", color: "#888888", wrap: true },
     ];
   } else {
     contents = [
@@ -661,16 +688,25 @@ async function pushConfirm(drv, rec) {
         ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
       ]}] : []),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
-      { type: "text", text: CONFIRM_NOTE(brand) + "\n" + cancelRule + "\n謝謝您的信任預約！🙏", wrap: true },
+      { type: "text", text: CONFIRM_NOTE(brand) + "\n" + cancelRuleText(st) + "\n謝謝您的信任預約！🙏", wrap: true },
     ];
   }
-  const flex = { type: "flex", altText: brand + (call ? " 已確認接單，請進線" + (String(st.fleet || "").trim() || "所屬車隊") + "指定駕駛編號 " + String(st.driverNo).trim() : " 已確認接單 " + rec.datetime + " " + rec.type),
+  const call = callStepOn(st);
+  return { type: "flex", altText: brand + (call ? " 已確認接單，請進線" + (String(st.fleet || "").trim() || "所屬車隊") + "指定駕駛編號 " + String(st.driverNo).trim() : " 已確認接單 " + rec.datetime + " " + rec.type),
     contents: { type: "bubble", body: { type: "box", layout: "vertical", spacing: "md", contents } } };
-  await fetch("https://api.line.me/v2/bot/message/push", {
-    method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
-    body: JSON.stringify({ to: rec.userId, messages: [flex] }),
-  }).catch(() => {});
 }
+async function pushBookingCard(drv, rec, kind, note) {
+  const token = drv.creds.messagingToken; if (!token) return false;
+  try {
+    const r = await fetch("https://api.line.me/v2/bot/message/push", {
+      method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ to: rec.userId, messages: [bookingCard(drv, rec, kind, note)] }),
+    });
+    return r.ok;
+  } catch (_) { return false; }
+}
+async function pushConfirm(drv, rec) { await pushBookingCard(drv, rec, "confirm"); }
+async function pushCancel(drv, rec, note) { return pushBookingCard(drv, rec, "cancel", note); }
 async function pushText(drv, userId, text) {
   const token = drv.creds.messagingToken; if (!token) return;
   await fetch("https://api.line.me/v2/bot/message/push", {
@@ -741,6 +777,23 @@ function normCity(v) {
   return "";
 }
 const kindIds = (arr, kind) => Array.isArray(arr) ? [...new Set(arr.filter(id => PLACES[id] && PLACES[id].kind === kind))] : null;
+// 縣市中心（縣市政府約略座標），只用來把站點清單由近到遠排序
+const CITY_CENTER = {
+  "基隆市": [25.128, 121.742], "臺北市": [25.033, 121.565], "新北市": [25.012, 121.465],
+  "桃園市": [24.994, 121.301], "新竹市": [24.814, 120.967], "新竹縣": [24.827, 121.012],
+  "苗栗縣": [24.565, 120.822], "臺中市": [24.138, 120.687], "彰化縣": [24.081, 120.538],
+  "南投縣": [23.915, 120.684], "雲林縣": [23.709, 120.431], "嘉義市": [23.480, 120.449],
+  "嘉義縣": [23.459, 120.293], "臺南市": [22.999, 120.227], "高雄市": [22.620, 120.312],
+  "屏東縣": [22.677, 120.489], "宜蘭縣": [24.757, 121.753], "花蓮縣": [23.987, 121.602],
+  "臺東縣": [22.758, 121.144],
+};
+// 站點依距司機縣市中心由近到遠排（使用者 2026-12-30 定案）；第一個＝預設選的最近站
+function sortNear(ids, city) {
+  const c = CITY_CENTER[city]; if (!c) return ids;
+  const d = id => { const [la, ln] = PLACES[id].pin.split(",").map(Number);
+    return (la - c[0]) ** 2 + ((ln - c[1]) * 0.91) ** 2; }; // 經度一度較短，粗算即可
+  return [...ids].sort((a, b) => d(a) - d(b));
+}
 // 新司機（有牌照縣市）預設開：預設站＋建議鄰近站
 const cityDefaults = city => { const c = CITY_PLACES[city]; return c ? { plateCity: city, hsrStations: [...c[0]], airports: [...c[1]] } : {}; };
 // 這位司機的營業站點。沒設牌照縣市的舊司機（Felix）＝臺中市、只有台中高鐵站與台中機場，跟以前一樣
@@ -749,8 +802,8 @@ function driverPlaces(s) {
   const plateCity = CITY_PLACES[s.plateCity] ? s.plateCity : "";
   const city = plateCity || "臺中市";
   const def = plateCity ? CITY_PLACES[plateCity] : [["h-tc"], ["a-rmq"]];
-  const hsr = kindIds(s.hsrStations, "hsr") || def[0];
-  const air = kindIds(s.airports, "air") || def[1];
+  const hsr = sortNear(kindIds(s.hsrStations, "hsr") || def[0], city);
+  const air = sortNear(kindIds(s.airports, "air") || def[1], city);
   const noPickup = kindIds(s.noPickup, "air") || []; // 預設每個機場都能接機；管理者可替個別司機設「只送機」
   return { plateCity, city, hsr, air, noPickup: noPickup.filter(id => air.includes(id)) };
 }
@@ -770,6 +823,10 @@ const going=b.dir==="送機"||b.dir==="送站";return going?placePin(b):b.pin;}
 function startPin(b){if(b.type==="長程接送")return b.pin;
 const going=b.dir==="送機"||b.dir==="送站";return going?b.pin:placePin(b);}
 const DEFAULTS=Object.freeze({speed:35,buffer:15,travelSpeed:30,travelBuffer:10,travelDefault:30,airportMin:60,hsrMin:40,longMin:90,days:7,start:"05:30",end:"21:00"});
+// 取消規則（司機可設定）：客人自己取消累計 cancelLimit 次凍結 freezeDays 天（任一設 0 = 不凍結，預設 3 次／14 天）；
+// 出發前 cancelCutoffMin 分鐘內不能系統取消（預設 30，設 0 = 隨時可取消，司機自己願意承擔）
+function cancelRule(st){ const n=(v,d,hi)=>{ if(v===""||v==null) return d; const x=Number(v); return Number.isInteger(x)&&x>=0&&x<=hi?x:d; };
+  return { limit: n(st&&st.cancelLimit,3,20), days: n(st&&st.freezeDays,14,365), cutoff: n(st&&st.cancelCutoffMin,30,1440) }; }
 function tripMin(b,cfg){const d=distKm(startPin(b),endPin(b));
 return d==null?(b.type==="機場接送"?cfg.airportMin:b.type==="高鐵接送"?cfg.hsrMin:cfg.longMin):Math.ceil(d/cfg.speed*60)+cfg.buffer;}
 function conflictBetween(a,b,cfg){ // a before b
@@ -886,23 +943,29 @@ async function handleCustomer(req, env, ctx, drv, sub) {
     if (!rec) return json({ error: "not found" }, 404);
     if (rec.userId !== user.userId) return json({ error: "forbidden" }, 403);
     const tripAt = new Date(rec.datetime.replace(" ", "T") + ":00+08:00").getTime();
-    if (rec.status !== "cancelled" && tripAt - Date.now() < 30*60000)
-      return json({ error: "too_late", message: "距離預約時間不到 30 分鐘，系統無法取消 🙏 請直接致電司機（LINE 通話）人工取消；未致電直接爽約，將凍結您的預約權利。" }, 403);
+    const cutoff = cancelRule(drv.settings).cutoff;
+    if (rec.status !== "cancelled" && cutoff > 0 && tripAt - Date.now() < cutoff*60000)
+      return json({ error: "too_late", message: "距離預約時間不到 " + cutoff + " 分鐘，系統無法取消 🙏 請直接致電司機（LINE 通話）人工取消；未致電直接爽約，將凍結您的預約權利。" }, 403);
     const wasCancelled = rec.status === "cancelled";
     rec.status = "cancelled";
     rec.cancelledAt = new Date().toISOString();
     await store.updateBooking(rec);
+    // 取消通知與確定單同規格 Flex 卡片；推播不到（沒設 token 等）就回傳同版式文字，讓前端代送，不露出訂單代碼
+    const notified = wasCancelled ? true : await pushCancel(drv, rec);
     if (!wasCancelled) {
       const cur = await store.getMeta(user.userId);
-      cur.cancelStreak = (cur.cancelStreak || 0) + 1;
-      if (cur.cancelStreak >= 3) {
-        cur.frozenUntil = new Date(Date.now() + 14*86400000).toISOString();
-        cur.cancelStreak = 0;
-        await pushText(drv, user.userId, "您好，因取消次數已達 3 次，預約功能暫時凍結 14 天（至 " + cur.frozenUntil.slice(0,10) + "）🙏 之後歡迎再預約，謝謝您的理解。");
-      }
+      const rule = cancelRule(drv.settings);
+      if (rule.limit > 0 && rule.days > 0) {
+        cur.cancelStreak = (cur.cancelStreak || 0) + 1;
+        if (cur.cancelStreak >= rule.limit) {
+          cur.frozenUntil = new Date(Date.now() + rule.days*86400000).toISOString();
+          cur.cancelStreak = 0;
+          await pushText(drv, user.userId, "您好，因取消次數已達 " + rule.limit + " 次，預約功能暫時凍結 " + rule.days + " 天（至 " + cur.frozenUntil.slice(0,10) + "）🙏 之後歡迎再預約，謝謝您的理解。");
+        }
+      } else cur.cancelStreak = 0; // 司機設定不凍結：不累計，之後改回門檻也不會被舊次數觸發
       await store.putMeta(user.userId, cur);
     }
-    return json({ ok: true });
+    return json({ ok: true, notified, text: bookingText(drv, rec, "cancel") });
   }
   return json({ error: "not found" }, 404);
 }
@@ -1210,7 +1273,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     }
     await store.updateBooking(rec);
     if (body.status === "confirmed") await pushConfirm(drv, rec);
-    if (body.status === "cancelled") await pushText(drv, rec.userId, "您好，很抱歉，這筆預約（" + rec.datetime + " " + rec.type + "）因時間無法配合已取消 🙏 有其他時間需求歡迎再預約。");
+    if (body.status === "cancelled" && prevStatus !== "cancelled") await pushCancel(drv, rec, "您好，很抱歉，這筆預約因時間無法配合已取消 🙏");
     await logAdmin("admin_set_booking_status", { target: rec.id, to: body.status });
     return ajson({ ok: true });
   }
@@ -1228,7 +1291,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     const body = await req.json().catch(() => ({}));
     const tier = tierOf(settings);
     if (body.reset) { // 重製只清車與時段設定；等級和營業範圍（牌照縣市、站點）保留
-      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo", "callStep", "maxPassengers", "luggage", "luggageNote", "noSmoke", "noDrug", "noAlcohol", "noBetel", "disinfect", "payments", "featureNote"]) if (settings[f] !== undefined) keep[f] = settings[f];
+      const keep = { tier }; for (const f of ["plateCity", "hsrStations", "airports", "noPickup", "driverType", "fleet", "phone1", "phone2", "driverNo", "callStep", "maxPassengers", "luggage", "luggageNote", "noSmoke", "noDrug", "noAlcohol", "noBetel", "disinfect", "payments", "featureNote", "cancelLimit", "freezeDays", "cancelCutoffMin"]) if (settings[f] !== undefined) keep[f] = settings[f];
       await store.putSettings(keep); await logAdmin("admin_reset_settings"); return ajson({ ok: true, reset: true }); }
     const clean = (v, n = 50) => String(v == null ? "" : v).slice(0, n);
     const num=(v,d,lo,hi)=>{if(v===""||v==null)return d;const n=Number(v);return isFinite(n)?Math.min(hi,Math.max(lo,n)):d;};
@@ -1248,6 +1311,8 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
     for (const f of Object.keys(FEATURE_FLAGS)) if (f in body) next[f] = body[f] === true;
     for (const [f, n] of [["disinfect", 50], ["payments", 100], ["featureNote", 200]]) if (f in body) next[f] = clean(body[f], n);
     if ("callStep" in body) next.callStep = body.callStep !== false; // 多元進線提醒開關，司機自己可改
+    for (const [f, hi, label, zero] of [["cancelLimit", 20, "取消幾次凍結", "不凍結"], ["freezeDays", 365, "凍結幾天", "不凍結"], ["cancelCutoffMin", 1440, "出發前幾分鐘內不能系統取消", "隨時可取消"]]) if (f in body) {
+      const v = Number(body[f]); if (!Number.isInteger(v) || v < 0 || v > hi) return ajson({ error: "bad_input", message: label + "要填 0 到 " + hi + " 的整數（0 = " + zero + "）" }, 400); next[f] = v; }
     if ("driverType" in body) { if (!asAdmin) return ajson({ error: "forbidden", message: "司機類型只有管理者能改" }, 403);
       if (body.driverType !== "" && !normType(body.driverType)) return ajson({ error: "bad_input", message: "司機類型只能是小黃或多元" }, 400); next.driverType = normType(body.driverType); }
     // 營業範圍：牌照縣市、高鐵站、機場；「只送機」只有管理者能改
@@ -1274,7 +1339,7 @@ async function handleDriverAdmin(req, env, url, auth, platform) {
   for (const c of Object.values(customers)) { const m = meta[c.userId] || {}; c.callName = m.callName || ""; c.note = m.note || ""; c.blacklisted = !!m.blacklisted; c.noShow = m.noShow || 0; c.cancelStreak = m.cancelStreak || 0; c.frozenUntil = (m.frozenUntil && new Date(m.frozenUntil) > new Date()) ? m.frozenUntil : ""; c.phones=(c.phones||[]).slice(0,2); }
   await logAdmin("admin_view_driver_data");
   // 畫面顯示用的設定：Felix 舊預設值只用來顯示，存檔仍以 D1 為準
-  return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, tier: tierOf(settings) },
+  return ajson({ customers: Object.values(customers).sort((a,b)=>b.count-a.count), bookings, settings: { ...drv.settings, cancelLimit: cancelRule(drv.settings).limit, freezeDays: cancelRule(drv.settings).days, cancelCutoffMin: cancelRule(drv.settings).cutoff, tier: tierOf(settings) },
     driver: { id: drv.id, status: drv.status, formUrl: url.origin + "/d/" + drv.id + "/" },
     me: { role: auth.role, name: auth.name || "", canAdmin: !!auth.canAdmin, via: "line" }, dataMode: store.mode, d1Bound: !!env.DB,
     places: { all: PLACES, cities: CITY_PLACES, mine: placeView(driverPlaces(settings)), noPickup: driverPlaces(settings).noPickup } });
@@ -1336,7 +1401,7 @@ async function signupApply(req, env, url) {
   await env.BOOKINGS.put(rk, String(cnt + 1), { expirationTtl: 3700 });
   // 同一支手機 24 小時內已有待處理的申請，就沿用那一筆
   const since = new Date(Date.now() - 86400000).toISOString();
-  const dup = await env.DB.prepare("SELECT id FROM signup_applications WHERE phone_digits=? AND status='new' AND created_at>?").bind(digits, since).first();
+  const dup = await env.DB.prepare("SELECT id FROM signup_applications WHERE phone_digits=? AND status IN ('new','approved') AND created_at>?").bind(digits, since).first();
   if (dup) return json({ ok: true, id: dup.id, trialMonths: TRIAL_MONTHS });
   const id = "S" + twDate(new Date()).replace(/-/g, "").slice(2) + "-" + randToken(3).toUpperCase();
   const now = new Date().toISOString();
@@ -1349,7 +1414,24 @@ async function signupApply(req, env, url) {
     await env.DB.prepare(`INSERT INTO signup_applications (id,plan,brand,contact,phone,phone_digits,city,line_id,note,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,'new',?,?)`)
       .bind(id, plan, brand, contact, phone, digits, normCity(city), lineId, (tag + note).slice(0, 240), now, now).run();
   }
-  return json({ ok: true, id, trialMonths: TRIAL_MONTHS });
+  // AI 自動審核與開通（2026-12-30 林老師核准）：欄位驗證已通過者自動建立 pending 司機，
+  // 官方帳號設定完成前不啟用；異常（代號衝突等）留待人工審核，不中斷申請。
+  let driverId = "";
+  try {
+    driverId = "d" + digits.slice(-4) + randToken(2).toLowerCase();
+    const tier = normTier(plan) || "Lite", free = tier === "Free";
+    const prof = { contact, phone, city: normCity(city), billing: free ? "none" : "trial",
+      expiresOn: free ? "" : addMonths(twDate(new Date()), TRIAL_MONTHS),
+      note: ("AI自動審核開通 " + id + (lineId ? "，LINE ID " + lineId : "") + (note ? "，" + note : "")).slice(0, 200) };
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO drivers (id,status,created_at) VALUES (?,'pending',?)").bind(driverId, now),
+      env.DB.prepare("INSERT OR REPLACE INTO driver_settings (driver_id,data,updated_at) VALUES (?,?,?)")
+        .bind(driverId, JSON.stringify({ tier, brand, driverType, ...(fl ? { fleet: fl } : {}), ...cityDefaults(normCity(city)) }), now),
+      profileStmt(env.DB, driverId, prof, now),
+      env.DB.prepare("UPDATE signup_applications SET status='approved',driver_id=?,updated_at=? WHERE id=? AND status='new'").bind(driverId, now, id),
+    ]);
+  } catch (e) { driverId = ""; }
+  return json({ ok: true, id, trialMonths: TRIAL_MONTHS, driverId, autoApproved: !!driverId });
 }
 
 // 管理者：線上申請清單、從申請建立司機、拒絕

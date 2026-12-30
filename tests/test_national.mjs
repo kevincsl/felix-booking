@@ -102,8 +102,9 @@ cust = { uid: "Uother", channel: "2099999999" };
 r = await call("/d/tainan/bookings/" + laterId + "/flight", J("POST", { flightNo: "CI105" }, { Authorization: "Bearer t" })); ok(r.status === 403, "other customer cannot change flight");
 
 // ---- 桃園機場：接機不擋，司機後台有警語 ----
-r = await call("/admin/settings?driver=tainan", J("POST", { airports: ["a-tnn", "a-khh", "a-tpe"] }, { Cookie: fsA })); ok(r.status === 200, "admin adds Taoyuan airport for tainan");
+r = await call("/admin/settings?driver=tainan", J("POST", { airports: ["a-tpe", "a-khh", "a-tnn"] }, { Cookie: fsA })); ok(r.status === 200, "admin adds Taoyuan airport for tainan");
 r = await call("/d/tainan/"); pl = PL(await r.text()); ok(pl.air.find(a => a.id === "a-tpe").noPickup === false, "Taoyuan not blocked for pickup (any plate city)");
+ok(pl.air.map(x => x.id).join() === "a-tnn,a-khh,a-tpe", "airports sorted near-to-far from driver city regardless of stored order");
 r = await book("tainan", air("接機", { datetime: tw(4, "13:00"), place: "a-tpe", flightNo: "BR61" }), "Ut1", "2099999999"); j = await r.json(); ok(r.status === 200, "pickup at Taoyuan allowed");
 r = await call("/admin/data?driver=tainan", { headers: { Cookie: fsA } }); j = await r.json();
 ok(j.places.all["a-tpe"].pickupWarn === "桃園機場接客僅限機場排班計程車，違規可罰 9,000 至 90,000 元", "Taoyuan pickup warning sent to the driver's admin page");

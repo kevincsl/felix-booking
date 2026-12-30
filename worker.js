@@ -1153,6 +1153,8 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
           DB.prepare("DELETE FROM driver_settings WHERE driver_id=?").bind(id),
           DB.prepare("DELETE FROM driver_profile WHERE driver_id=?").bind(id),
           DB.prepare("DELETE FROM driver_accounts WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM driver_secrets WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM driver_line_state WHERE driver_id=?").bind(id),
           DB.prepare("DELETE FROM drivers WHERE id=?").bind(id),
         ]);
         done.push(id); await audit(platform, { action: "driver_delete", actor: auth.sub, driverId: id, batch: true });

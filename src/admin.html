@@ -247,7 +247,7 @@ out.innerHTML=h;}
 function selOne(cb){const id=cb.getAttribute("data-id");if(cb.checked)SEL.add(id);else SEL.delete(id);document.getElementById("selCount").textContent=SEL.size;}
 function selPage(on){(window.__pageIds||[]).forEach(id=>on?SEL.add(id):SEL.delete(id));document.querySelectorAll(".dsel").forEach(cb=>cb.checked=on);document.getElementById("selCount").textContent=SEL.size;}
 async function batchDo(kind){const ids=[...SEL];if(!ids.length){toast("請先勾選司機");return;}if(ids.length>100){toast("一次最多 100 位");return;}
-const body=kind==="tier"?{action:"tier",value:document.getElementById("batchTier").value}:{action:"status",value:kind};
+if(kind==="delete"&&!confirm("確定刪除已選 "+ids.length+" 位司機與其申請紀錄？無法復原。"))return;const body=kind==="tier"?{action:"tier",value:document.getElementById("batchTier").value}:kind==="delete"?{action:"delete"}:{action:"status",value:kind};
 const what=kind==="tier"?"把 "+ids.length+" 位司機改成 "+body.value:(kind==="suspended"?"停用 "+ids.length+" 位司機（他們的客人將不能線上預約）":"開通 "+ids.length+" 位司機");
 if(!await ask("確定"+what+"？"))return;
 const r=await fetch("/admin/drivers/batch",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.assign({ids},body))});const j=await r.json().catch(()=>({}));

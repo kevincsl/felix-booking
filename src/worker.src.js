@@ -1145,6 +1145,18 @@ async function handlePlatformAdmin(req, env, url, auth, platform) {
         await store.putSettings({ ...st, tier: body.value }); done.push(id);
         await audit(platform, { action: "set_tier", actor: auth.sub, driverId: id, from, to: body.value, batch: true });
       }
+    } else if (body.action === "delete") {
+      for (const id of ids.filter(x => exist.has(x))) {
+        if (id === "felix") { skipped.push(id); continue; }
+        await DB.batch([
+          DB.prepare("DELETE FROM signup_applications WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM driver_settings WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM driver_profile WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM driver_accounts WHERE driver_id=?").bind(id),
+          DB.prepare("DELETE FROM drivers WHERE id=?").bind(id),
+        ]);
+        done.push(id); await audit(platform, { action: "driver_delete", actor: auth.sub, driverId: id, batch: true });
+      }
     } else return ajson({ error: "bad_action" }, 400);
     return ajson({ ok: true, done, skipped });
   }

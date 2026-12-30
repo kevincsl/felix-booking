@@ -110,9 +110,9 @@ button:disabled{background:#c9c2b4}
 </form>
 
 <div class="card done" id="done" style="display:none">
-  <h2>申請已送出 ✓</h2>
+  <h2 id="doneTitle">申請已送出 ✓</h2>
   <p>申請編號：<b id="appId"></b></p>
-  <p style="margin-top:8px">客服會用你留的電話或 LINE 跟你聯絡。可以先照下面的圖做好步驟 1，步驟 2 等客服聯絡時再做。</p>
+  <p style="margin-top:8px" id="doneMsg">客服會用你留的電話或 LINE 跟你聯絡。可以先照下面的圖做好步驟 1。</p><p style="margin-top:12px"><a href="https://liff.line.me/2013499401-uVq4dCw5" style="display:inline-block;background:#06c755;color:#fff;font-weight:800;padding:14px 22px;border-radius:12px;text-decoration:none">開啟客服，傳送邀請連結</a></p>
 <!--GUIDE_START-->
 <div class="guide">
 <h3 class="gstep"><b>步驟 1</b>建立 LINE 官方帳號</h3><ol class="flow">
@@ -160,7 +160,7 @@ $("f").addEventListener("submit",async e=>{e.preventDefault();if($("send").disab
   const body={plan:document.querySelector("input[name=plan]:checked").value,brand:$("brand").value.trim(),contact:$("contact").value.trim(),phone:$("phone").value.trim(),city:$("city").value.trim(),driverType:dtype(),fleet:dtype()==="multi"?$("fleet").value.trim():"",lineId:$("lineId").value.trim(),note:$("note").value.trim(),website:$("website").value,agree:$("agree").checked};
   try{const r=await fetch("/signup/apply",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));
     if(!r.ok){$("msg").textContent=j.message||"送出失敗，請稍後再試";$("send").disabled=false;$("send").textContent="送出申請";return;}
-    $("f").style.display="none";$("appId").textContent=j.id;$("done").style.display="block";window.scrollTo(0,0);
+    $("f").style.display="none";$("appId").textContent=j.id;if(j.autoApproved){$("doneTitle").textContent="申請已核准 ✓";$("doneMsg").textContent="司機代號 "+j.driverId+" 已建立。接下來照下面圖文做步驟 1 建立官方帳號、步驟 2 複製管理員邀請連結，再點綠色按鈕開啟客服，把連結傳過來，專人約 3 小時內完成開通並通知。";}$("done").style.display="block";window.scrollTo(0,0);
   }catch(_){$("msg").textContent="網路有問題，請稍後再試";$("send").disabled=false;$("send").textContent="送出申請";}
 });
 </script>

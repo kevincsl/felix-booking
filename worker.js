@@ -1432,8 +1432,8 @@ async function signupApply(req, env, url) {
   await env.BOOKINGS.put(rk, String(cnt + 1), { expirationTtl: 3700 });
   // 同一支手機 24 小時內已有待處理的申請，就沿用那一筆
   const since = new Date(Date.now() - 86400000).toISOString();
-  const dup = await env.DB.prepare("SELECT id FROM signup_applications WHERE phone_digits=? AND status IN ('new','approved') AND created_at>?").bind(digits, since).first();
-  if (dup) return json({ ok: true, id: dup.id, trialMonths: TRIAL_MONTHS });
+  const dup = await env.DB.prepare("SELECT id,driver_id,status FROM signup_applications WHERE phone_digits=? AND status IN ('new','approved') AND created_at>?").bind(digits, since).first();
+  if (dup) return json({ ok: true, id: dup.id, trialMonths: TRIAL_MONTHS, driverId: dup.driver_id || "", autoApproved: dup.status === "approved" });
   const id = "S" + twDate(new Date()).replace(/-/g, "").slice(2) + "-" + randToken(3).toUpperCase();
   const now = new Date().toISOString();
   const fl = driverType === "multi" ? fleet : "";

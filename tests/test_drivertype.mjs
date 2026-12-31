@@ -86,6 +86,7 @@ ok(t.includes("透過合法車隊系統正式派單，不僅能留下完整的�
 ok(t.includes("車資：依國通車隊規定收費") && t.includes("日期時間：" + tw(2, "10:00")), "multi confirm: booking details with fare line");
 ok(msg && msg.messages[0].altText.includes("請進線國通指定駕駛編號 5445"), "multi confirm alt text");
 ok(t.includes('"text":"車牌 TDX-1234","align":"center","color":"#E53935"'), "multi confirm: plate in red");
+ok(t.includes('"text":"🚗 車輛"') && t.includes("白色 Corolla Cross 油電車"), "multi confirm: vehicle section with color/model after booking details");
 // 進線提醒可以關掉
 r = await call("/admin/settings?driver=felix", J("POST", { callStep: false }, { Cookie: fsA })); ok(r.status === 200, "turn off call-the-fleet note");
 r = await call("/d/felix/"); f = FARE(await r.text()); ok(f.call === "" && f.fare === "車資：依國通車隊規定收費", "call note off: form shows fare only");
@@ -106,6 +107,8 @@ ok(t.includes("人數：2 人　行李：1 件") && t.includes("車資：依國�
 ok(t.includes("暖心提醒") && t.includes("No-Show") && t.includes("不會派車"), "cancel card: warm reminder + cancel rule");
 ok(!t.includes(cancelId) && !(j.text || "").includes(cancelId), "cancel: no internal booking code shown");
 ok((j.text || "").includes("已取消預約") && (j.text || "").includes("日期時間：" + tw(2, "16:00")), "cancel fallback text: same layout");
+ok(t.includes('"text":"🚗 車輛"') && t.includes('"text":"車牌 TDX-1234","align":"center","color":"#E53935"') && t.includes("白色 Corolla Cross 油電車"), "cancel card: vehicle section same as confirm");
+ok((j.text || "").includes("🚗 車輛\n車牌：TDX-1234\n車型：Corolla Cross 油電車\n車色：白色"), "cancel fallback text: vehicle lines");
 
 // ---- 取消凍結門檻司機可設定（2026-12-30）----
 r = await call("/admin/data?driver=felix", { headers: { Cookie: fsA } }); j = await r.json();
@@ -172,6 +175,7 @@ t = textOf(pushes().find(m => m.messages[0].type === "flex") || {});
 ok(t.includes("阿明小黃 已確認接單 🚕✨") && !t.includes("剩最後一步") && !t.includes("指定駕駛編號"), "taxi confirm: no fleet call step");
 ok(t.includes("車資：依計費表（跳錶）收費"), "taxi confirm: meter fare line");
 ok(t.includes('"text":"車牌 ABC-0001","align":"center","color":"#E53935"'), "taxi confirm: plate in red too");
+ok(t.includes('"text":"🚗 車輛"') && !t.includes("Corolla Cross"), "taxi confirm: vehicle section, unfilled color/model not shown");
 r = await call("/admin/drivers/export?type=taxi", { headers: { Cookie: fsA } }); let csv = await r.text();
 ok(csv.includes("類型") && csv.includes("阿明小黃") && csv.includes("小黃") && !csv.includes("Felix Taxi"), "CSV filtered by type, with type column");
 r = await call("/admin/drivers?type=multi", { headers: { Cookie: fsA } }); j = await r.json(); ok(j.drivers.every(d => d.driverType === "multi") && j.drivers.some(d => d.id === "felix"), "filter multi");

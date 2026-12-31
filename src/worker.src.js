@@ -559,7 +559,7 @@ function featureLines(st) {
   const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
   const out = [];
   if (flags.length) out.push("✅ " + flags.join("・"));
-  if (car) out.push("🚗 車輛：" + car + (st.plate ? "（車牌 " + st.plate + "）" : ""));
+  if (car || st.plate) out.push("🚗 車輛：" + [car, st.plate ? "車牌 " + st.plate : ""].filter(Boolean).join("（") + (car && st.plate ? "）" : ""));
   if (st.driverType === "taxi") out.push("🚕 小黃計程車，依計費表（跳錶）收費");
   else if (st.driverType === "multi") out.push("🚕 多元計程車，" + fleetLabel(st.fleet));
   if (String(st.disinfect || "").trim()) out.push("🧼 消毒：" + String(st.disinfect).trim());
@@ -626,6 +626,27 @@ function cancelRuleText(st){ const m = cancelRule(st).cutoff;
     ? "如需取消，請於出發前 " + m + " 分鐘以上於系統取消；" + m + " 分鐘內請直接致電司機人工取消；若未取消直接 No-Show，將取消您的預約資格。"
     : "如需取消，請於出發前於系統取消；若未取消直接 No-Show，將取消您的預約資格。"; }
 // 確認單與取消單共用同一模板（使用者 2026-12-30：取消訊息要與確定單相同規格），只差標題與結尾文案；不露出內部訂單代碼
+// 車輛資訊（使用者 2026-12-31：確定單要有車牌/車型）：來源是司機設定 plate/carColor/carModel（後台司機設定可填）；
+// 有填才顯示，沒填不顯示空欄（新司機如 Taxi1 未填就整段不出現）。佔位車牌照設定值顯示，不寫死。
+const vehicleOf = st => ({ plate: String(st.plate || "").trim(), color: String(st.carColor || "").trim(), model: String(st.carModel || "").trim() });
+function vehicleText(st) {
+  const v = vehicleOf(st), lines = [];
+  if (v.plate) lines.push("車牌：" + v.plate);
+  if (v.model) lines.push("車型：" + v.model);
+  if (v.color) lines.push("車色：" + v.color);
+  return lines.length ? "\n\n🚗 車輛\n" + lines.join("\n") : "";
+}
+function vehicleBox(st) {
+  const v = vehicleOf(st), car = [v.color, v.model].filter(Boolean).join(" ");
+  if (!v.plate && !car) return [];
+  return [
+    { type: "text", text: "🚗 車輛", weight: "bold", size: "sm", color: "#555555" },
+    { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
+      ...(v.plate ? [{ type: "text", text: "車牌 " + v.plate, align: "center", color: "#E53935", weight: "bold", size: "xl" }] : []), // 車號紅字（使用者 2026-12-28）
+      ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
+    ]},
+  ];
+}
 function bookingDetailText(drv, rec) {
   const fare = fareLine(drv.settings);
   return rec.type + (rec.dir ? "・" + rec.dir : "") + (placeLine(rec) ? "\n地點：" + placeLine(rec) : "") + "\n日期時間：" + rec.datetime + "\n" + (rec.addressLabel || "地址") + "：" + rec.address + (rec.dest ? "\n目的地：" + rec.dest : "") + (rec.people ? "\n人數：" + rec.people + " 人　行李：" + rec.bags + " 件" : "") + (fare ? "\n" + fare : "");
@@ -636,11 +657,10 @@ function bookingText(drv, rec, kind, note) {
   const tail = kind === "cancel"
     ? "💛 暖心提醒\n" + (note || "這筆預約已取消，不會派車，也不會收取費用。") + "\n" + cancelRuleText(drv.settings) + "\n有其他時間需求，歡迎再預約，謝謝您！🙏"
     : "💛 暖心提醒\n" + CONFIRM_NOTE(brand) + "\n" + cancelRuleText(drv.settings) + "\n謝謝您的信任預約！🙏";
-  return head + "\n" + bookingDetailText(drv, rec) + "\n\n" + tail;
+  return head + "\n" + bookingDetailText(drv, rec) + vehicleText(drv.settings) + "\n\n" + tail;
 }
 function bookingCard(drv, rec, kind, note) {
   const st = drv.settings, brand = st.brand || "司機";
-  const car = [st.carColor, st.carModel].filter(Boolean).join(" ");
   const detail = { type: "text", text: bookingDetailText(drv, rec), wrap: true };
   let contents;
   if (kind === "cancel") {
@@ -649,6 +669,7 @@ function bookingCard(drv, rec, kind, note) {
       { type: "separator" },
       { type: "text", text: "預約內容", weight: "bold", size: "sm", color: "#555555" },
       { ...detail, size: "sm", color: "#555555" },
+      ...vehicleBox(st),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
       { type: "text", text: (note || "這筆預約已取消，不會派車，也不會收取費用。") + "\n" + cancelRuleText(st) + "\n有其他時間需求，歡迎再預約，謝謝您！🙏", wrap: true },
     ];
@@ -667,14 +688,13 @@ function bookingCard(drv, rec, kind, note) {
       { type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
         { type: "text", text: "指定駕駛編號", align: "center", color: "#B03A2E", weight: "bold" },
         { type: "text", text: String(st.driverNo).trim(), align: "center", color: "#E53935", weight: "bold", size: "4xl" },
-        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#E53935", weight: "bold", size: "xl" }] : []), // 車號紅字（使用者 2026-12-28）
-        ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
       ]},
       { type: "button", style: "primary", color: "#06C755", action: { type: "uri", label: ("📞 現在就撥 " + callNum).slice(0, 40), uri: "tel:" + callNum.replace(/[^0-9+]/g, "") } },
       ...(phone2 ? [{ type: "text", text: custIsMobile ? "（免付費 " + phone1 + " 限市話撥打）" : "（市話撥打免付費專線）", size: "sm", color: "#888888", align: "center", wrap: true }] : []),
       { type: "separator" },
       { type: "text", text: "預約內容", weight: "bold", size: "sm", color: "#555555" },
       { ...detail, size: "sm", color: "#555555" },
+      ...vehicleBox(st),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
       { type: "text", text: "透過合法車隊系統正式派單，不僅能留下完整的乘車紀錄 📋，還享有高額乘客險保障 🛡️，對您的搭車安全更有保障，謝謝您！🙏", wrap: true },
       { type: "text", text: cancelRuleText(st), size: "sm", color: "#888888", wrap: true },
@@ -683,10 +703,7 @@ function bookingCard(drv, rec, kind, note) {
     contents = [
       { type: "text", text: "✅ " + brand + " 已確認接單 🚕✨", weight: "bold", size: "lg", wrap: true },
       detail,
-      ...(st.plate || car ? [{ type: "box", layout: "vertical", backgroundColor: "#FDECEA", cornerRadius: "12px", paddingAll: "12px", contents: [
-        ...(st.plate ? [{ type: "text", text: "車牌 " + st.plate, align: "center", color: "#E53935", weight: "bold", size: "xl" }] : []), // 車號紅字（使用者 2026-12-28）
-        ...(car ? [{ type: "text", text: car, align: "center", color: "#555555", size: "sm", wrap: true }] : []),
-      ]}] : []),
+      ...vehicleBox(st),
       { type: "text", text: "💛 暖心提醒", weight: "bold" },
       { type: "text", text: CONFIRM_NOTE(brand) + "\n" + cancelRuleText(st) + "\n謝謝您的信任預約！🙏", wrap: true },
     ];
